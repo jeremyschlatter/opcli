@@ -546,6 +546,21 @@ func TestE2E_AlwaysAllowedRefs(t *testing.T) {
 		}
 	}
 
+	// A ref can be in quotes, and can be allowed for one command only.
+	if out, code := read("", "op://work:Shared/Quoted/token"); out != "quoted-token\n" || code != 0 {
+		t.Errorf("a quoted ref is always allowed: exit code %d, stdout: %s", code, out)
+	}
+	if _, code := read("", "op://work:Shared/Run Only/token"); code != exitAuthRefused {
+		t.Errorf("read of a ref allowed for run should need approval: exit code %d", code)
+	}
+	if out, _, code := env.runCLI("", "", map[string]string{
+		"T":                       "op://work:Shared/Run Only/token",
+		"OPCLI_TEST_SESSION_KEY":  "always-allowed-test",
+		"OPCLI_TEST_TOUCHID_FAIL": "1",
+	}, "run", "--no-masking", "--", "sh", "-c", "echo $T"); out != "run-only-token\n" || code != 0 {
+		t.Errorf("run of a ref allowed for run: exit code %d, stdout: %s", code, out)
+	}
+
 	// A command reading both asks for the one that isn't allowed, only.
 	promptLog := filepath.Join(env.tmpDir, "prompts")
 	envFile := filepath.Join(env.tmpDir, "always-allowed.env")

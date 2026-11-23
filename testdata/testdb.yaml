@@ -135,7 +135,17 @@ accounts:
                 type: concealed
                 value: robot-token-789
           - title: opcli always-allowed refs
-            details_json: '{"notesPlain": "Refs that robots may read unattended:\n\n  op://Shared/Robot Token/token\nop://Private/Test Login/password\n"}'
+            details_json: '{"notesPlain": "Refs that robots may read unattended:\n\n  op://Shared/Robot Token/token\nop://Private/Test Login/password\nrun \"op://Shared/Run Only/token\"\n\"op://Shared/Quoted/token\"\n"}'
+          - title: Run Only
+            fields:
+              - name: token
+                type: concealed
+                value: run-only-token
+          - title: Quoted
+            fields:
+              - name: token
+                type: concealed
+                value: quoted-token
       - name: work
         type: U
         items:

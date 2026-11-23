@@ -77,7 +77,7 @@ func cmdSSHSign(args []string, accountFlag string) error {
 		return err
 	}
 	defer aks.Close()
-	if err := aks.authorizeRefs(ref); err != nil {
+	if err := aks.authorizeRefs("ssh-sign", ref); err != nil {
 		return err
 	}
 	privkey, err := resolveRef(aks, ref, nil)

@@ -540,13 +540,20 @@ func (aks *AccountKeychains) authorize(grants ...Grant) error {
 
 // alwaysAllowedNote is the title of an item that a vault can hold to let some
 // of its own refs be read without Touch ID: the item's notes list them, one
-// per line. Only refs into the note's own vault count, so being able to write
-// to one vault lets nobody open up another.
+// per line. A ref can be in quotes, and can follow the name of the one command
+// it is allowed for:
+//
+//	op://Robots/healthchecks/api key
+//	ssh-sign "op://Jeremy/commit signing/private key"
+//
+// Only refs into the note's own vault count, so being able to write to one
+// vault lets nobody open up another.
 const alwaysAllowedNote = "opcli always-allowed refs"
 
-// authorizeRefs is authorize for op:// URIs that will go to resolveRef. The
-// ones that their vault always allows need no approval.
-func (aks *AccountKeychains) authorizeRefs(uris ...string) error {
+// authorizeRefs is authorize for op:// URIs that will go to resolveRef, on
+// behalf of the named command. The ones that their vault always allows need
+// no approval.
+func (aks *AccountKeychains) authorizeRefs(command string, uris ...string) error {
 	var needApproval []string
 	{
 		aks.authorized = true        // to read the notes, and nothing else
@@ -583,8 +590,17 @@ func (aks *AccountKeychains) authorizeRefs(uris ...string) error {
 			// names: the note is in the vault that this ref resolved to.
 			allowed := false
 			for line := range strings.Lines(note) {
-				_, v, i, s, f, err := parseRef(strings.TrimSpace(line))
-				allowed = allowed || err == nil && [4]string{v, i, s, f} == [4]string{vaultName, itemName, sectionName, fieldName}
+				lineCommand, ref := command, strings.TrimSpace(line)
+				if !strings.HasPrefix(ref, "op://") && !strings.HasPrefix(ref, `"`) {
+					lineCommand, ref, _ = strings.Cut(ref, " ")
+					ref = strings.TrimSpace(ref)
+				}
+				if len(ref) >= 2 && ref[0] == '"' && ref[len(ref)-1] == '"' {
+					ref = ref[1 : len(ref)-1]
+				}
+				_, v, i, s, f, err := parseRef(ref)
+				allowed = allowed || err == nil && lineCommand == command &&
+					[4]string{v, i, s, f} == [4]string{vaultName, itemName, sectionName, fieldName}
 			}
 			if !allowed {
 				needApproval = append(needApproval, uri)
@@ -1099,7 +1115,7 @@ func cmdRead(uri string, accountFlag string) error {
 	}
 	defer aks.Close()
 
-	if err := aks.authorizeRefs(uri); err != nil {
+	if err := aks.authorizeRefs("read", uri); err != nil {
 		return err
 	}
 	t.mark("authorize (session check)")
@@ -1602,7 +1618,7 @@ func cmdInject(args []string, accountFlag string) error {
 	}
 	defer aks.Close()
 
-	if err := aks.authorizeRefs(slices.Collect(maps.Keys(uris))...); err != nil {
+	if err := aks.authorizeRefs("inject", slices.Collect(maps.Keys(uris))...); err != nil {
 		return err
 	}
 
@@ -1736,7 +1752,7 @@ func cmdRun(args []string, accountFlag string) (int, error) {
 				uris = append(uris, opRefPattern.FindAllString(arg, -1)...)
 			}
 		}
-		if err := aks.authorizeRefs(uris...); err != nil {
+		if err := aks.authorizeRefs("run", uris...); err != nil {
 			aks.Close()
 			return 0, err
 		}

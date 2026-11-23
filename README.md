@@ -236,13 +236,15 @@ reference per line:
 ```
 op://Robots/healthchecks/api key
 op://Robots/backup bucket/credentials/secret
+ssh-sign "op://Robots/commit signing/private key"
 ```
 
 A line has to be the reference as it is asked for, though either may name an
-account or not. Other lines are ignored. A note only covers references into
-its own vault, so whoever can write to one vault can't open up another. This
-applies to `read`, `run`, `inject` and `ssh-sign`, not to `get` or to shell
-plugins.
+account or not, and the line may put it in quotes. Starting a line with
+`read`, `run`, `inject` or `ssh-sign` allows the reference for that command
+only. Other lines are ignored. A note only covers references into
+its own vault, so whoever can write to one vault can't open up another. None
+of this applies to `get` or to shell plugins.
 
 Bear in mind that anything running as you can then read those secrets.
 
