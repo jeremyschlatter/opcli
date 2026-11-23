@@ -1,8 +1,10 @@
-#!/bin/sh
+#!/bin/bash
 # usage: scripts/bundle <executable> <name> <out.app>
 #
-# Wraps <executable> into <out.app> and signs it as $SIGN_IDENTITY with
-# macos/<name>.entitlements.
+# Wraps <executable> into <out.app> and signs it with
+# macos/<name>.entitlements: as $SIGN_IDENTITY if that is set, which needs the
+# identity in a keychain (CI has it), and otherwise with my signing key
+# straight out of 1Password.
 #
 # opcli has to be a bundle, not a bare binary, because its keychain items are
 # gated on the keychain-access-groups entitlement, and macOS only honors that
@@ -23,4 +25,21 @@ mkdir -p "$app/Contents/MacOS"
 cp "$exe" "$app/Contents/MacOS/$name"
 sed "s/EXECUTABLE/$name/" "$macos/Info.plist" > "$app/Contents/Info.plist"
 cp "$macos/embedded.provisionprofile" "$app/Contents/"
-codesign --sign "$SIGN_IDENTITY" --identifier "$name" --options runtime --entitlements "$macos/$name.entitlements" --force "$app"
+if [ -n "${SIGN_IDENTITY:-}" ]; then
+	codesign --sign "$SIGN_IDENTITY" --identifier "$name" --options runtime --entitlements "$macos/$name.entitlements" --force "$app"
+	exit
+fi
+
+# The key is piped from 1Password into rcodesign, which signs without a
+# keychain: it is never on this disk, and each use takes 1Password's approval.
+# That is the point. With the key in a keychain, anything that can run
+# codesign can make itself a binary that reads opcli's keychain items.
+#
+# `op` rather than opcli because the .p12 is a file attachment, which opcli
+# can't read. rcodesign makes the bundle ID the signing identifier, which
+# matters only to the upgrade from v0.22 (see above).
+item="op://Jeremy/Developer ID Application - Jeremy Schlatter - 8UMVHY7XWL"
+nix run nixpkgs#rcodesign -- sign \
+	--p12-file <(op read --no-newline "$item/developer-id.p12") \
+	--p12-password-file <(op read "$item/password") \
+	--code-signature-flags runtime --entitlements-xml-file "$macos/$name.entitlements" "$app"

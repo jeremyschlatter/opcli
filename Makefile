@@ -6,8 +6,11 @@
 # - Apple Developer ID certificate (for codesigning), plus a provisioning
 #   profile and entitlements for it in macos/ (the ones checked in are mine)
 
-# Set your signing identity here, or pass via command line:
+# The signing identity, if it is in a keychain. Set it here, or pass via
+# command line:
 #   make SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+# Without it, `make sign` takes my signing key from 1Password, and `make test`
+# doesn't sign. See scripts/bundle.
 SIGN_IDENTITY ?=
 export SIGN_IDENTITY
 
@@ -73,16 +76,10 @@ update-plugins:
 # keychain items (see scripts/bundle). Run it as opcli.app/Contents/MacOS/opcli,
 # directly or through a symlink.
 sign: opcli
-ifndef SIGN_IDENTITY
-	$(error SIGN_IDENTITY is not set. Run: make sign SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)")
-endif
 	scripts/bundle opcli opcli opcli.app
 
 # Same for the test binary
 sign-test: opcli-test
-ifndef SIGN_IDENTITY
-	$(error SIGN_IDENTITY is not set)
-endif
 	scripts/bundle opcli-test opcli-test opcli-test.app
 
 clean:
