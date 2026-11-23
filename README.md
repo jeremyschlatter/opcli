@@ -226,6 +226,26 @@ open any terminal of yours and present it as its own. That keeps one agent
 from using what you approved for another. It does not stop malware running as
 you, which has other ways in (it can edit the files your shell or agent runs).
 
+#### Always-allowed refs
+
+Some secrets are worth more unattended than guarded: what a cron job needs,
+say. To let a reference be read with no Touch ID at all, list it in the notes
+of an item titled `opcli always-allowed refs`, in the same vault, one
+reference per line:
+
+```
+op://Robots/healthchecks/api key
+op://Robots/backup bucket/credentials/secret
+```
+
+A line has to be the reference as it is asked for, though either may name an
+account or not. Other lines are ignored. A note only covers references into
+its own vault, so whoever can write to one vault can't open up another. This
+applies to `read`, `run`, `inject` and `ssh-sign`, not to `get` or to shell
+plugins.
+
+Bear in mind that anything running as you can then read those secrets.
+
 The only command that reads more than it lists is `opcli plugin init`, which
 needs every item (see [Shell plugins](#shell-plugins)). Its approval isn't kept.
 

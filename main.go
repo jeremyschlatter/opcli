@@ -538,15 +538,68 @@ func (aks *AccountKeychains) authorize(grants ...Grant) error {
 	return nil
 }
 
-// authorizeRefs is authorize for op:// URIs that will go to resolveRef.
+// alwaysAllowedNote is the title of an item that a vault can hold to let some
+// of its own refs be read without Touch ID: the item's notes list them, one
+// per line. Only refs into the note's own vault count, so being able to write
+// to one vault lets nobody open up another.
+const alwaysAllowedNote = "opcli always-allowed refs"
+
+// authorizeRefs is authorize for op:// URIs that will go to resolveRef. The
+// ones that their vault always allows need no approval.
 func (aks *AccountKeychains) authorizeRefs(uris ...string) error {
+	var needApproval []string
+	{
+		aks.authorized = true        // to read the notes, and nothing else
+		notes := map[string]string{} // by vault UUID
+		for _, uri := range uris {
+			account, vaultName, itemName, sectionName, fieldName, err := parseRef(uri)
+			if err != nil {
+				return err
+			}
+			ak, vaultUUID, err := aks.findVault(account, vaultName, nil)
+			if errors.Is(err, errNotFound) {
+				// Which vaults exist is not for saying before Touch ID:
+				// resolveRef will fail the same way after it.
+				needApproval = append(needApproval, uri)
+				continue
+			} else if err != nil {
+				return err
+			}
+			note, ok := notes[vaultUUID]
+			if !ok {
+				item, err := ak.findItemByName(vaultUUID, alwaysAllowedNote, nil)
+				if err == nil {
+					details, err := ak.decryptDetail(vaultUUID, &item.EncDetails)
+					if err != nil {
+						return err
+					}
+					note = details.Extras["notesPlain"]
+				} else if !errors.Is(err, errNotFound) {
+					return err
+				}
+				notes[vaultUUID] = note
+			}
+			// A line matches if it is the same ref, whatever account either
+			// names: the note is in the vault that this ref resolved to.
+			allowed := false
+			for line := range strings.Lines(note) {
+				_, v, i, s, f, err := parseRef(strings.TrimSpace(line))
+				allowed = allowed || err == nil && [4]string{v, i, s, f} == [4]string{vaultName, itemName, sectionName, fieldName}
+			}
+			if !allowed {
+				needApproval = append(needApproval, uri)
+			}
+		}
+		aks.authorized = false
+	}
+
 	// What a URI resolves to depends on these, so an approval is tied to them.
 	context := aks.defaultAccount
 	if os.Getenv("OPCLI_AUTO_ACCOUNT") != "" {
 		context += "+auto"
 	}
 	var grants []Grant
-	for _, uri := range uris {
+	for _, uri := range needApproval {
 		grants = append(grants, Grant{Key: "ref:" + context + ":" + uri, Ref: uri})
 	}
 	return aks.authorize(grants...)
@@ -947,6 +1000,10 @@ func (vk *AccountKeychain) decryptVaultName(v *Vault) (displayName, rawName stri
 	return vaultDisplayName(v.VaultType, vk.accountType, attrs.Name), attrs.Name, nil
 }
 
+// errNotFound is what findVaultByName and findItemByName fail with (wrapped)
+// when nothing has that name.
+var errNotFound = errors.New("not found")
+
 // findVaultByName finds a vault by name or UUID.
 func (vk *AccountKeychain) findVaultByName(vaultName string, displayOnly bool, t *timer) (string, error) {
 	vaults, err := getVaults(vk.db, vk.accountUUID)
@@ -1003,7 +1060,7 @@ func (vk *AccountKeychain) findVaultByName(vaultName string, displayOnly bool, t
 		}
 	}
 
-	return "", fmt.Errorf("vault not found: %s", vaultName)
+	return "", fmt.Errorf("vault %w: %s", errNotFound, vaultName)
 }
 
 // findItemByName finds an item in a vault by title or UUID.
@@ -1030,7 +1087,7 @@ func (vk *AccountKeychain) findItemByName(vaultUUID, itemName string, t *timer) 
 		}
 	}
 
-	return nil, fmt.Errorf("item not found: %s", itemName)
+	return nil, fmt.Errorf("item %w: %s", errNotFound, itemName)
 }
 
 func cmdRead(uri string, accountFlag string) error {
@@ -1057,16 +1114,15 @@ func cmdRead(uri string, accountFlag string) error {
 	return nil
 }
 
-// resolveRef parses an op://[account:]vault/item/[section/]field URI and
-// resolves it to a secret value.
-func resolveRef(aks *AccountKeychains, uri string, t *timer) (string, error) {
+// parseRef splits an op://[account:]vault/item/[section/]field URI. account
+// and section are "" when it has none.
+func parseRef(uri string) (account, vault, item, section, field string, err error) {
 	if !strings.HasPrefix(uri, "op://") {
-		return "", fmt.Errorf("invalid URI: must start with op://")
+		return "", "", "", "", "", fmt.Errorf("invalid URI: must start with op://")
 	}
 	path := uri[5:]
 
 	// Extract optional account prefix (account:vault/...)
-	var account string
 	colon := strings.Index(path, ":")
 	slash := strings.Index(path, "/")
 	if colon != -1 && (slash == -1 || colon < slash) {
@@ -1077,20 +1133,20 @@ func resolveRef(aks *AccountKeychains, uri string, t *timer) (string, error) {
 	parts := strings.Split(path, "/")
 	switch len(parts) {
 	case 3:
-		// vault/item/field
-		return resolveRefFromAccount(aks, account, parts[0], parts[1], "", parts[2], t)
+		return account, parts[0], parts[1], "", parts[2], nil
 	case 4:
-		// vault/item/section/field
-		return resolveRefFromAccount(aks, account, parts[0], parts[1], parts[2], parts[3], t)
+		return account, parts[0], parts[1], parts[2], parts[3], nil
 	default:
-		return "", fmt.Errorf("invalid URI: expected op://[account:]vault/item/[section/]field")
+		return "", "", "", "", "", fmt.Errorf("invalid URI: expected op://[account:]vault/item/[section/]field")
 	}
 }
 
-func resolveRefFromAccount(aks *AccountKeychains, account, vaultName, itemName, sectionName, fieldName string, t *timer) (string, error) {
+// findVault finds the vault that a ref's account ("" if it names none) and
+// vault name refer to.
+func (aks *AccountKeychains) findVault(account, vaultName string, t *timer) (*AccountKeychain, string, error) {
 	ak, err := aks.get(account, t)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	autoAccount := account == "" && os.Getenv("OPCLI_AUTO_ACCOUNT") != ""
 	vaultUUID, err := ak.findVaultByName(vaultName, autoAccount, t)
@@ -1117,15 +1173,24 @@ func resolveRefFromAccount(aks *AccountKeychains, account, vaultName, itemName, 
 		}
 		switch len(matches) {
 		case 0:
-			return "", err // original error
+			return nil, "", err // original error
 		case 1:
-			ak = matches[0].ak
-			vaultUUID = matches[0].vaultUUID
-			err = nil
+			return matches[0].ak, matches[0].vaultUUID, nil
 		default:
-			return "", fmt.Errorf("vault %q found in multiple accounts; specify account with op://account:%s/...", vaultName, vaultName)
+			return nil, "", fmt.Errorf("vault %q found in multiple accounts; specify account with op://account:%s/...", vaultName, vaultName)
 		}
 	}
+	return ak, vaultUUID, err
+}
+
+// resolveRef resolves an op://[account:]vault/item/[section/]field URI to a
+// secret value.
+func resolveRef(aks *AccountKeychains, uri string, t *timer) (string, error) {
+	account, vaultName, itemName, sectionName, fieldName, err := parseRef(uri)
+	if err != nil {
+		return "", err
+	}
+	ak, vaultUUID, err := aks.findVault(account, vaultName, t)
 	if err != nil {
 		return "", err
 	}

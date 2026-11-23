@@ -515,6 +515,56 @@ func TestE2E_ApprovalScope(t *testing.T) {
 	}
 }
 
+// A vault's "opcli always-allowed refs" note lists refs into that vault that
+// need no Touch ID, ever.
+func TestE2E_AlwaysAllowedRefs(t *testing.T) {
+	env := setupTestEnv(t, false)
+	t.Cleanup(func() { env.cleanup(t) })
+
+	// Touch ID fails here, so only what needs no approval can be read.
+	read := func(autoAccount string, ref string) (string, int) {
+		stdout, _, code := env.runCLI("", "", map[string]string{
+			"OPCLI_AUTO_ACCOUNT":      autoAccount,
+			"OPCLI_TEST_SESSION_KEY":  "always-allowed-test",
+			"OPCLI_TEST_TOUCHID_FAIL": "1",
+		}, "read", ref)
+		return stdout, code
+	}
+	for _, ref := range []string{"op://work:Shared/Robot Token/token", "op://Shared/Robot Token/token"} {
+		if out, code := read("1", ref); out != "robot-token-789\n" || code != 0 {
+			t.Errorf("%s is always allowed: exit code %d, stdout: %s", ref, code, out)
+		}
+	}
+	for name, ref := range map[string]string{
+		"a ref the note doesn't list":      "op://work:Shared/Work Login/password",
+		"the note itself":                  "op://work:Shared/opcli always-allowed refs/notesPlain",
+		"a ref that another vault's note lists": "op://Private/Test Login/password",
+		"a ref into a vault that isn't there":   "op://NoSuchVault/Robot Token/token",
+	} {
+		if _, code := read("", ref); code != exitAuthRefused {
+			t.Errorf("%s should need approval: exit code %d", name, code)
+		}
+	}
+
+	// A command reading both asks for the one that isn't allowed, only.
+	promptLog := filepath.Join(env.tmpDir, "prompts")
+	envFile := filepath.Join(env.tmpDir, "always-allowed.env")
+	if err := os.WriteFile(envFile, []byte("A=op://work:Shared/Robot Token/token\nB=op://work:Shared/Work Login/password\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, code := env.runCLI("", "", map[string]string{
+		"OPCLI_TEST_SESSION_KEY": "always-allowed-test",
+		"OPCLI_TEST_TOUCHID_LOG": promptLog,
+	}, "run", "--env-file", envFile, "--", "true")
+	prompts, err := os.ReadFile(promptLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != 0 || !strings.Contains(string(prompts), `"Work Login/password"`) || strings.Contains(string(prompts), "Robot Token") {
+		t.Errorf("run with one allowed ref and one not: exit code %d, stderr: %s, prompts: %s", code, stderr, prompts)
+	}
+}
+
 // Approvals are given to the nearest coding agent among opcli's ancestors:
 // what one run of an agent was approved for, another has to ask for again.
 // The agents here are shells running under the name "claude".

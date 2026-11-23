@@ -129,6 +129,13 @@ accounts:
               - name: password
                 type: concealed
                 value: work-secret-456
+          - title: Robot Token
+            fields:
+              - name: token
+                type: concealed
+                value: robot-token-789
+          - title: opcli always-allowed refs
+            details_json: '{"notesPlain": "Refs that robots may read unattended:\n\n  op://Shared/Robot Token/token\nop://Private/Test Login/password\n"}'
       - name: work
         type: U
         items:
