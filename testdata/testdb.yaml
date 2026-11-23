@@ -32,6 +32,17 @@ accounts:
               - name: Password
                 type: concealed
                 value: dbpass
+          - title: Test Atuin
+            fields:
+              - name: username
+                type: string
+                value: historian
+              - name: password
+                type: concealed
+                value: atuinpass
+              - name: key
+                type: concealed
+                value: abandon ability able
           - title: Test Sectioned
             fields:
               - name: notes

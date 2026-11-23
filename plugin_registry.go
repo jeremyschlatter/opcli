@@ -96,6 +96,8 @@ import (
 	"github.com/1Password/shell-plugins/plugins/zapier"
 	"github.com/1Password/shell-plugins/plugins/zendesk"
 	"github.com/1Password/shell-plugins/sdk/schema"
+
+	"opcli/plugins/atuin"
 )
 
 func shellPlugins() []schema.Plugin {
@@ -104,6 +106,7 @@ func shellPlugins() []schema.Plugin {
 		anthropic.New(),
 		argocd.New(),
 		atlas.New(),
+		atuin.New(),
 		aws.New(),
 		axiom.New(),
 		binance.New(),

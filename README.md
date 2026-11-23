@@ -114,7 +114,9 @@ unsigned on 3 and still fail loudly when signing is actually broken.
 `opcli plugin` authenticates other CLIs (`gh`, `fly`, `codex`, ...) with
 credentials from 1Password, like [`op plugin`](https://developer.1password.com/docs/cli/shell-plugins)
 does. The plugins are the same ones: [1Password/shell-plugins](https://github.com/1Password/shell-plugins)
-is compiled in (`make update-plugins` pulls the latest).
+is compiled in (`make update-plugins` pulls the latest). CLIs with no plugin
+there can get one in [`plugins/`](plugins): so far that's `atuin`, whose
+plugin gives `atuin login` the account's password and encryption key.
 
 ```bash
 opcli plugin list              # every CLI there's a plugin for

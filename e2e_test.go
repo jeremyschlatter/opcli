@@ -625,6 +625,7 @@ func TestE2E_PluginRun(t *testing.T) {
 		"gh":     `echo "token=$GH_TOKEN args=$*"; exit 7`,
 		"fly":    `echo "fly token=$FLY_ACCESS_TOKEN"`,
 		"flyctl": `echo "flyctl token=$FLY_ACCESS_TOKEN"`,
+		"atuin":  `echo "password=$ATUIN_PASSWORD key=$ATUIN_ENCRYPTION_KEY args=$*"`,
 		"mysql": `for last; do :; done; echo "args=${*%%=*}"; cat "${last#--defaults-file=}"; echo "${last#--defaults-file=}" >&2`,
 	} {
 		if err := os.WriteFile(filepath.Join(binDir, name), []byte("#!/bin/sh\n"+script+"\n"), 0755); err != nil {
@@ -736,6 +737,24 @@ func TestE2E_PluginRun(t *testing.T) {
 	writeConfig(globalDir, "github", "personal_access_token", "Test API Key", `{"Token": "nosuchfield"}`)
 	if _, stderr, code := run(env.tmpDir, "gh", "api"); code != 1 || !strings.Contains(stderr, "no longer has the field chosen as its Token") {
 		t.Errorf("gh with stale mapping: stderr=%q code=%d", stderr, code)
+	}
+
+	// atuin's plugin is our own (plugins/atuin). Only logging in gets the
+	// credential; what the shell runs around every command needs no config at all.
+	if out, stderr, code := run(workDir, "atuin", "history", "start", "--", "ls"); out != "password= key= args=history start -- ls\n" || code != 0 {
+		t.Errorf("unconfigured atuin history start: out=%q stderr=%q code=%d", out, stderr, code)
+	}
+	writeConfig(globalDir, "atuin", "login_details", "Test Atuin", `null`)
+	for args, want := range map[string]string{
+		"login":                  "password=atuinpass key=abandon ability able args=login --username historian\n",
+		"account login -u other": "password=atuinpass key=abandon ability able args=account login -u other\n",
+		"register":               "password=atuinpass key=abandon ability able args=register\n",
+		"login --help":           "password= key= args=login --help\n",
+		"sync":                   "password= key= args=sync\n",
+	} {
+		if out, stderr, code := run(workDir, append([]string{"atuin"}, strings.Fields(args)...)...); out != want || code != 0 {
+			t.Errorf("atuin %s: out=%q stderr=%q code=%d", args, out, stderr, code)
+		}
 	}
 
 	// Fields labeled the way the plugin expects need no mapping. mysql's
