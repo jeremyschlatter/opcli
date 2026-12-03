@@ -31,15 +31,15 @@ if [ -n "${SIGN_IDENTITY:-}" ]; then
 fi
 
 # The key is piped from 1Password into rcodesign, which signs without a
-# keychain: it is never on this disk, and each use takes 1Password's approval.
+# keychain: it is never on this disk, and each use takes Touch ID's approval.
 # That is the point. With the key in a keychain, anything that can run
 # codesign can make itself a binary that reads opcli's keychain items.
 #
-# `op` rather than opcli because the .p12 is a file attachment, which opcli
-# can't read. rcodesign makes the bundle ID the signing identifier, which
-# matters only to the upgrade from v0.22 (see above).
+# This takes an installed opcli that can read files (after v0.23). rcodesign
+# makes the bundle ID the signing identifier, which matters only to the
+# upgrade from v0.22 (see above).
 item="op://Jeremy/Developer ID Application - Jeremy Schlatter - 8UMVHY7XWL"
 nix run nixpkgs#rcodesign -- sign \
-	--p12-file <(op read --no-newline "$item/developer-id.p12") \
-	--p12-password-file <(op read "$item/password") \
+	--p12-file <(opcli read --no-newline "$item/developer-id.p12") \
+	--p12-password-file <(opcli read "$item/password") \
 	--code-signature-flags runtime --entitlements-xml-file "$macos/$name.entitlements" "$app"
