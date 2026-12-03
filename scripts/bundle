@@ -39,7 +39,12 @@ fi
 # makes the bundle ID the signing identifier, which matters only to the
 # upgrade from v0.22 (see above).
 item="op://Jeremy/Developer ID Application - Jeremy Schlatter - 8UMVHY7XWL"
+# One read at a time: each may put up a Touch ID prompt, and a read that fails
+# inside <() would go unnoticed. (printf, not <<<, which bash does with a
+# temporary file.)
+password=$(opcli read "$item/password")
+p12=$(opcli read --no-newline "$item/developer-id.p12" | base64)
 nix run nixpkgs#rcodesign -- sign \
-	--p12-file <(opcli read --no-newline "$item/developer-id.p12") \
-	--p12-password-file <(opcli read "$item/password") \
+	--p12-file <(printf %s "$p12" | base64 --decode) \
+	--p12-password-file <(printf %s "$password") \
 	--code-signature-flags runtime --entitlements-xml-file "$macos/$name.entitlements" "$app"
