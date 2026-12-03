@@ -79,12 +79,23 @@ type DecryptedItem struct {
 	ItemUUID string    `json:"itemUUID"`
 	Fields   []Field   `json:"fields,omitempty"`
 	Sections []Section `json:"sections,omitempty"`
+	Document *File     `json:"documentAttributes,omitempty"` // the file of a Document item
 	Extras   map[string]string `json:"-"` // top-level string keys not in fields/sections
+}
+
+// File is how an item refers to a file: a Document item's own, or one
+// attached to any item as a section field of kind "file". The contents are
+// kept apart from the item, encrypted with a key of their own.
+type File struct {
+	DocumentID    string `json:"documentId"`
+	FileName      string `json:"fileName"`
+	Nonce         string `json:"nonce"`
+	EncryptionKey JWK    `json:"encryptionKey"`
 }
 
 // knownItemKeys are the JSON keys handled by DecryptedItem's typed fields.
 var knownItemKeys = map[string]bool{
-	"itemUUID": true, "fields": true, "sections": true,
+	"itemUUID": true, "fields": true, "sections": true, "documentAttributes": true,
 }
 
 func (d *DecryptedItem) UnmarshalJSON(data []byte) error {

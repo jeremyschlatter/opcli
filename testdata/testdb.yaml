@@ -79,6 +79,8 @@ accounts:
                       item:
                         vaultUuid: "fake-vault-uuid-1234"
                         itemUuid: "fake-item-uuid-5678"
+          - title: Test Document
+            details_json: '{"documentAttributes": {"documentId": "testdocumentid", "fileName": "cert.p12", "nonce": "AAAAAAAAAAAAAAAA", "encryptionKey": {"alg": "A256GCM", "kty": "oct", "k": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"}}, "sections": [{"name": "extra", "title": "Extra", "fields": [{"k": "file", "n": "f1", "t": "attached.txt", "v": {"documentId": "testattachmentid", "fileName": "attached.txt", "nonce": "AAAAAAAAAAAAAAAA", "encryptionKey": {"alg": "A256GCM", "kty": "oct", "k": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"}}}, {"k": "file", "n": "f2", "t": "elsewhere.txt", "v": {"documentId": "testnotdownloaded", "fileName": "elsewhere.txt", "nonce": "AAAAAAAAAAAAAAAA", "encryptionKey": {"alg": "A256GCM", "kty": "oct", "k": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"}}}]}]}'
           - title: Test Password Item
             details_json: '{"password": "my-top-level-password"}'
           - title: Test Case Sensitive

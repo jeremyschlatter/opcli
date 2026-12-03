@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -512,6 +514,95 @@ func TestE2E_ApprovalScope(t *testing.T) {
 	code, prompts = run("terminal 1", false, "run", "--env-file", envFile, "--", "true")
 	if code != 0 || !strings.Contains(prompts, `"Test Login/username"`) || strings.Contains(prompts, `"Test Login/password"`) {
 		t.Errorf("run with one approved ref and one new: exit code %d, prompts: %s", code, prompts)
+	}
+}
+
+// A ref can name a file of an item: a Document item's own, or one attached in
+// a section. The 1Password app keeps the ones it has downloaded, encrypted,
+// in files/<account>/<document ID> next to its database.
+func TestE2E_ReadFile(t *testing.T) {
+	env := setupTestEnv(t, false)
+	t.Cleanup(func() { env.cleanup(t) })
+
+	// The key and nonce that testdb.yaml's "Test Document" gives its files.
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i)
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(filepath.Dir(env.testDB.Path), "files", "test-account-uuid-1234")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	document := "not text: \x00\xff\xfe\n\n" // no file is too binary, and none gains or loses a byte
+	for id, contents := range map[string]string{"testdocumentid": document, "testattachmentid": "attached"} {
+		if err := os.WriteFile(filepath.Join(dir, id), gcm.Seal(nil, make([]byte, 12), []byte(contents), nil), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct {
+		args []string
+		out  string
+	}{
+		{[]string{"read", "op://Private/Test Document/cert.p12"}, document + "\n"},
+		{[]string{"read", "-n", "op://Private/Test Document/cert.p12"}, document},
+		{[]string{"read", "op://Private/Test Document/cert.p12", "--no-newline"}, document},
+		{[]string{"read", "op://Private/Test Document/attached.txt"}, "attached\n"},
+		{[]string{"read", "op://Private/Test Document/Extra/attached.txt"}, "attached\n"},
+		{[]string{"read", "-n", "op://Private/Test Login/password"}, "secret123"},
+	} {
+		if out, stderr, code := env.runCLI("", "", nil, tc.args...); out != tc.out || code != 0 {
+			t.Errorf("%q: exit code %d, stdout %q, stderr: %s", tc.args, code, out, stderr)
+		}
+	}
+	for ref, want := range map[string]string{
+		"op://Private/Test Document/elsewhere.txt":  `file "elsewhere.txt" has not been downloaded to this Mac`,
+		"op://Private/Test Document/Extra/cert.p12": `field not found in section "Extra": cert.p12`,
+		"op://Private/Test Document/nosuch.txt":     "field not found: nosuch.txt",
+	} {
+		if _, stderr, code := env.runCLI("", "", nil, "read", ref); code != 1 || !strings.Contains(stderr, want) {
+			t.Errorf("%s: exit code %d, stderr: %s", ref, code, stderr)
+		}
+	}
+
+	// --out-file writes exactly the value, and says where.
+	outFile := filepath.Join(env.tmpDir, "cert.p12")
+	check := func(wantMode os.FileMode, args ...string) {
+		t.Helper()
+		args = append([]string{"read", "op://Private/Test Document/cert.p12"}, args...)
+		if out, stderr, code := env.runCLI("", "", nil, args...); out != outFile+"\n" || code != 0 {
+			t.Fatalf("%q: exit code %d, stdout %q, stderr: %s", args, code, out, stderr)
+		}
+		contents, err := os.ReadFile(outFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(outFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(contents) != document || info.Mode() != wantMode {
+			t.Errorf("%q wrote %q with mode %v", args, contents, info.Mode())
+		}
+	}
+	check(0600, "--out-file", outFile)
+	if _, stderr, code := env.runCLI("", "", nil, "read", "-o", outFile, "op://Private/Test Document/cert.p12"); code != 1 || !strings.Contains(stderr, "use --force") {
+		t.Errorf("overwriting without --force: exit code %d, stderr: %s", code, stderr)
+	}
+	check(0640, "-f", "-o", outFile, "--file-mode=0640")
+
+	// get shows that the files are there, not the keys to them.
+	out, stderr, code := env.runCLI("", "", nil, "get", "op://Private/Test Document")
+	if code != 0 || !strings.Contains(out, "cert.p12") || strings.Contains(out, "AAECAwQF") {
+		t.Errorf("get: exit code %d, stdout: %s, stderr: %s", code, out, stderr)
 	}
 }
 

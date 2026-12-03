@@ -58,6 +58,14 @@ opcli read "op://VaultName/ItemName/fieldname"
 # Read a field in a section
 opcli read "op://VaultName/ItemName/SectionName/fieldname"
 
+# Read a file, by its name: a Document item's, or one attached to any item.
+# Only files that the 1Password app has downloaded to this Mac can be read.
+opcli read --out-file ./key.pem "op://VaultName/ItemName/key.pem"
+
+# As in `op read`: -n leaves off the newline, -o writes to a file instead
+# (-f to overwrite one, --file-mode to set its mode: 0600 unless you say)
+opcli read -n "op://VaultName/ItemName/fieldname"
+
 # Read from a specific account (by shorthand, email, UUID, or URL)
 opcli read "op://AccountName:VaultName/ItemName/fieldname"
 opcli read "op://AccountName:VaultName/ItemName/SectionName/fieldname"

@@ -189,11 +189,7 @@ func main() {
 			os.Exit(1)
 		}
 	case "read":
-		if len(args) < 3 {
-			fmt.Fprintln(os.Stderr, "Usage: opcli read <op://vault/item/field>")
-			os.Exit(1)
-		}
-		if err := cmdRead(args[2], accountFlag); err != nil {
+		if err := cmdRead(args[2:], accountFlag); err != nil {
 			fatal(err)
 		}
 	case "list":
@@ -266,8 +262,11 @@ func printUsage() {
 	fmt.Println("Usage:")
 	fmt.Println("  opcli signin [--account <acct>]      - Store credentials in Keychain")
 	fmt.Println("  opcli signout [--account <acct>]     - Remove credentials from Keychain")
-	fmt.Println("  opcli read <op://vault/item/field>   - Read a field from an item")
+	fmt.Println("  opcli read <op://vault/item/field>   - Read a field from an item, or a file by its name")
 	fmt.Println("  opcli read <op://vault/item/section/field>")
+	fmt.Println("             [-n]                      - No newline after the value")
+	fmt.Println("             [-o <file> [-f] [--file-mode <mode>]]")
+	fmt.Println("                                       - Write the value to a file (-f to overwrite one)")
 	fmt.Println("  opcli list [--account <acct>]        - List all vaults")
 	fmt.Println("  opcli get [--reveal] <op://vault/item>")
 	fmt.Println("                                       - Dump item as JSON; passwords and other")
@@ -1007,8 +1006,8 @@ func (vk *AccountKeychain) decryptVaultName(v *Vault) (displayName, rawName stri
 	return vaultDisplayName(v.VaultType, vk.accountType, attrs.Name), attrs.Name, nil
 }
 
-// errNotFound is what findVaultByName and findItemByName fail with (wrapped)
-// when nothing has that name.
+// errNotFound is what findVaultByName, findItemByName and findField fail with
+// (wrapped) when nothing has that name.
 var errNotFound = errors.New("not found")
 
 // findVaultByName finds a vault by name or UUID.
@@ -1097,7 +1096,57 @@ func (vk *AccountKeychain) findItemByName(vaultUUID, itemName string, t *timer) 
 	return nil, fmt.Errorf("item %w: %s", errNotFound, itemName)
 }
 
-func cmdRead(uri string, accountFlag string) error {
+// cmdRead takes the flags that `op read` does.
+func cmdRead(args []string, accountFlag string) error {
+	var uri, outFile string
+	var noNewline, force bool
+	fileMode := fs.FileMode(0600)
+	for i := 0; i < len(args); i++ {
+		// A flag's value can follow it or be joined to it with "=".
+		arg, value, joined := strings.Cut(args[i], "=")
+		flagValue := func() (string, error) {
+			if joined {
+				return value, nil
+			}
+			if i++; i == len(args) {
+				return "", fmt.Errorf("%s requires an argument", arg)
+			}
+			return args[i], nil
+		}
+		var err error
+		switch {
+		case arg == "-n" || arg == "--no-newline":
+			noNewline = true
+		case arg == "-f" || arg == "--force":
+			force = true
+		case arg == "-o" || arg == "--out-file":
+			outFile, err = flagValue()
+		case arg == "--file-mode":
+			var mode string
+			var parsed uint64
+			if mode, err = flagValue(); err == nil {
+				parsed, err = strconv.ParseUint(mode, 8, 32)
+				fileMode = fs.FileMode(parsed)
+			}
+		case uri == "" && !strings.HasPrefix(arg, "-"):
+			uri = args[i]
+		default:
+			return fmt.Errorf("unexpected argument: %s", args[i])
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if uri == "" {
+		return errors.New("usage: opcli read [-n] [-o <file> [-f] [--file-mode <mode>]] <op://vault/item/field>")
+	}
+	// op asks before it overwrites a file. opcli asks nothing, so refuses.
+	if outFile != "" && !force {
+		if _, err := os.Lstat(outFile); err == nil {
+			return fmt.Errorf("%s exists: use --force to overwrite it", outFile)
+		}
+	}
+
 	t := newTimer()
 
 	aks, err := openKeychains(accountFlag, t)
@@ -1116,7 +1165,21 @@ func cmdRead(uri string, accountFlag string) error {
 		return err
 	}
 
-	fmt.Println(value)
+	// Like op: a file gets exactly the value, and is named on stdout.
+	switch {
+	case outFile != "":
+		if err := os.WriteFile(outFile, []byte(value), fileMode); err != nil {
+			return err
+		}
+		if err := os.Chmod(outFile, fileMode); err != nil { // WriteFile leaves the mode of a file that was there
+			return err
+		}
+		fmt.Println(outFile)
+	case noNewline:
+		fmt.Print(value)
+	default:
+		fmt.Println(value)
+	}
 	t.print()
 	return nil
 }
@@ -1191,7 +1254,8 @@ func (aks *AccountKeychains) findVault(account, vaultName string, t *timer) (*Ac
 }
 
 // resolveRef resolves an op://[account:]vault/item/[section/]field URI to a
-// secret value.
+// secret value. As in `op`, the last part can instead name a file of the
+// item, and then the value is the file's contents.
 func resolveRef(aks *AccountKeychains, uri string, t *timer) (string, error) {
 	account, vaultName, itemName, sectionName, fieldName, err := parseRef(uri)
 	if err != nil {
@@ -1209,7 +1273,64 @@ func resolveRef(aks *AccountKeychains, uri string, t *timer) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return findField(decryptedItem, sectionName, fieldName)
+
+	var files []*File
+	if decryptedItem.Document != nil && sectionName == "" {
+		files = append(files, decryptedItem.Document)
+	}
+	for i := range decryptedItem.Sections {
+		s := &decryptedItem.Sections[i]
+		if sectionName != "" && !sectionMatches(s, sectionName) {
+			continue
+		}
+		for _, f := range s.Fields {
+			if f.K == "file" {
+				var file File
+				if err := json.Unmarshal(f.V, &file); err != nil {
+					return "", fmt.Errorf("failed to parse file field %q: %w", f.T, err)
+				}
+				files = append(files, &file)
+			}
+		}
+	}
+	files = slices.DeleteFunc(files, func(f *File) bool { return f.FileName != fieldName })
+	if len(files) == 0 {
+		return findField(decryptedItem, sectionName, fieldName)
+	}
+	if len(files) > 1 {
+		return "", fmt.Errorf("item has %d files named %q", len(files), fieldName)
+	}
+	file := files[0]
+
+	// The 1Password app keeps the files it has downloaded next to its
+	// database, each encrypted (AES-GCM) with the key the item holds for it.
+	// opcli doesn't talk to the server, so those are the ones it can read.
+	if !regexp.MustCompile(`^[a-z0-9]+$`).MatchString(file.DocumentID) {
+		return "", fmt.Errorf("file %q has a malformed document ID", fieldName)
+	}
+	dbPath, err := getDBPath()
+	if err != nil {
+		return "", err
+	}
+	ciphertext, err := os.ReadFile(filepath.Join(filepath.Dir(dbPath), "files", ak.accountUUID, file.DocumentID))
+	if os.IsNotExist(err) {
+		return "", fmt.Errorf("file %q has not been downloaded to this Mac: open it in the 1Password app first", fieldName)
+	} else if err != nil {
+		return "", err
+	}
+	key, err := base64URLDecode(file.EncryptionKey.K)
+	if err != nil {
+		return "", fmt.Errorf("failed to decode key of file %q: %w", fieldName, err)
+	}
+	nonce, err := base64URLDecode(file.Nonce)
+	if err != nil {
+		return "", fmt.Errorf("failed to decode nonce of file %q: %w", fieldName, err)
+	}
+	contents, err := decryptAESGCM(ciphertext, key, nonce)
+	if err != nil {
+		return "", fmt.Errorf("failed to decrypt file %q: %w", fieldName, err)
+	}
+	return string(contents), nil
 }
 
 // vaultDisplayName returns the display name for a vault.
@@ -1268,7 +1389,7 @@ func findField(item *DecryptedItem, sectionName, fieldName string) (string, erro
 					return f.FieldValue(), nil
 				}
 			}
-			return "", fmt.Errorf("field not found in section %q: %s", sectionName, fieldName)
+			return "", fmt.Errorf("field %w in section %q: %s", errNotFound, sectionName, fieldName)
 		}
 		return "", fmt.Errorf("section not found: %s", sectionName)
 	}
@@ -1307,7 +1428,7 @@ func findField(item *DecryptedItem, sectionName, fieldName string) (string, erro
 	}
 
 	if len(matches) == 0 {
-		return "", fmt.Errorf("field not found: %s", fieldName)
+		return "", fmt.Errorf("field %w: %s", errNotFound, fieldName)
 	}
 
 	if len(matches) == 1 {
@@ -1487,7 +1608,9 @@ func cmdGet(uri string, reveal bool, accountFlag string) error {
 						// {"value": {"concealed": "..."}}, likewise "totp".
 						key == "concealed", key == "totp",
 						// SSH key items, which keep the key in more than one place.
-						key == "privateKey":
+						key == "privateKey",
+						// The keys to an item's files.
+						key == "encryptionKey", key == "signingKey":
 						v[key] = conceal(child)
 					default:
 						walk(child)
