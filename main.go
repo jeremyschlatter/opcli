@@ -298,27 +298,17 @@ func resolveAccountUUID(accountFlag string) (string, error) {
 	// Check --account flag
 	if accountFlag != "" {
 		_, uuid, err := ResolveAccount(accountFlag)
-		if err != nil {
-			return "", fmt.Errorf("account not found: %s (run 'opcli signin' first)", accountFlag)
-		}
-		return uuid, nil
+		return uuid, err
 	}
 
 	// Check OP_ACCOUNT env var
 	if envAcct := os.Getenv("OP_ACCOUNT"); envAcct != "" {
 		_, uuid, err := ResolveAccount(envAcct)
-		if err != nil {
-			return "", fmt.Errorf("account not found: %s", envAcct)
-		}
-		return uuid, nil
+		return uuid, err
 	}
 
 	// Use default account from keychain
-	uuid, err := GetDefaultAccount()
-	if err != nil {
-		return "", fmt.Errorf("no account configured (run 'opcli signin' first)")
-	}
-	return uuid, nil
+	return GetDefaultAccount()
 }
 
 // selectDBAccount finds an account in the database matching the given criteria.
@@ -389,22 +379,23 @@ func cmdAccountList() error {
 	}
 
 	// Get stored credentials
-	store, _ := GetStoredAccounts()
+	store, err := GetStoredAccounts()
+	if err != nil {
+		return err
+	}
 
 	fmt.Println("Accounts in 1Password database:")
 	for _, a := range dbAccounts {
 		shorthand := ExtractShorthand(a.URL)
 		status := "(not signed in)"
-		if store != nil {
-			if stored, ok := store.Accounts[a.AccountUUID]; ok {
-				status = "(signed in)"
-				if stored.Shorthand != "" {
-					shorthand = stored.Shorthand
-				}
+		if stored, ok := store.Accounts[a.AccountUUID]; ok {
+			status = "(signed in)"
+			if stored.Shorthand != "" {
+				shorthand = stored.Shorthand
 			}
-			if store.Default == a.AccountUUID {
-				status = "(signed in, default)"
-			}
+		}
+		if store.Default == a.AccountUUID {
+			status = "(signed in, default)"
 		}
 		fmt.Printf("  %s: %s %s\n", shorthand, a.Email, status)
 	}
