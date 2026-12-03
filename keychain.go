@@ -2,7 +2,6 @@ package main
 
 /*
 #include <CoreFoundation/CoreFoundation.h>
-#include <CoreGraphics/CoreGraphics.h>
 #include <Security/Security.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -86,18 +85,6 @@ static OSStatus keychainSet(const char *service, const char *account, const char
     CFRelease(passwordRef);
     CFRelease(query);
     return status;
-}
-
-// screenLocked reports whether the console session's screen is locked. The
-// key is only there while it is; a process with no window server session
-// (eg over ssh) gets no dictionary, and that counts as unlocked.
-static int screenLocked(void) {
-    CFDictionaryRef session = CGSessionCopyCurrentDictionary();
-    if (!session) return 0;
-    CFBooleanRef locked = CFDictionaryGetValue(session, CFSTR("CGSSessionScreenIsLocked"));
-    int result = locked && CFBooleanGetValue(locked);
-    CFRelease(session);
-    return result;
 }
 
 // Get a keychain item
@@ -209,6 +196,8 @@ func keychainError(status C.OSStatus) error {
 		return nil
 	case -25300: // errSecItemNotFound
 		return errKeychainNotFound
+	case -25308: // errSecInteractionNotAllowed
+		return fmt.Errorf("keychain error: macOS won't let opcli read its keychain items right now (errSecInteractionNotAllowed); is the Mac locked?")
 	case -34018: // errSecMissingEntitlement
 		return fmt.Errorf("keychain error: this opcli binary lacks the keychain-access-groups entitlement (it must be signed and run from opcli.app; see `make sign`)")
 	}
@@ -355,11 +344,6 @@ func loadCredentialStore() (*CredentialStore, error) {
 	}
 
 	data, err := keychainGet(keychainCredentials, false)
-	if err == errKeychainNotFound && testKeychainDir == "" && C.screenLocked() != 0 {
-		// The item is accessible only while the Mac is unlocked, and until
-		// then macOS says it doesn't exist. Don't take that for a fresh install.
-		return nil, errors.New("the Mac is locked: opcli can't read its credentials from the keychain until it is unlocked")
-	}
 	if err == errKeychainNotFound {
 		// opcli up to v0.22 kept the store in the login keychain. Move it over.
 		// That item's ACL admits code signed as "opcli" by the same team, which
