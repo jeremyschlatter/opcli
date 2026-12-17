@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -27,28 +28,41 @@ func (c *RequesterClient) client() *http.Client {
 // Fetch returns the requests waiting for the phone. With wait, the daemon
 // holds the call open for a while if there are none.
 func (c *RequesterClient) Fetch(ctx context.Context, wait bool) ([]SignedRequest, error) {
-	url := strings.TrimSuffix(c.URL, "/") + "/v1/requests"
+	q := ""
 	if !wait {
-		url += "?wait=0"
+		q = "?wait=0"
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	reqs, _, err := c.fetch(ctx, q)
+	return reqs, err
+}
+
+// FetchChanged returns the requests waiting for the phone once they are no
+// longer as they were at version since, or after a while if they stay so,
+// and the version they are at now. Since 0 is before the first request.
+func (c *RequesterClient) FetchChanged(ctx context.Context, since uint64) ([]SignedRequest, uint64, error) {
+	return c.fetch(ctx, "?since="+strconv.FormatUint(since, 10))
+}
+
+func (c *RequesterClient) fetch(ctx context.Context, query string) ([]SignedRequest, uint64, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimSuffix(c.URL, "/")+"/v1/requests"+query, nil)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	resp, err := c.client().Do(req)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return nil, fmt.Errorf("fetching requests: %s: %s", resp.Status, bytes.TrimSpace(body))
+		return nil, 0, fmt.Errorf("fetching requests: %s: %s", resp.Status, bytes.TrimSpace(body))
 	}
 	var reqs []SignedRequest
-	if err := json.NewDecoder(resp.Body).Decode(&reqs); err != nil {
-		return nil, err
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&reqs); err != nil {
+		return nil, 0, err
 	}
-	return reqs, nil
+	version, _ := strconv.ParseUint(resp.Header.Get("X-Opcli-Version"), 10, 64)
+	return reqs, version, nil
 }
 
 // Send delivers a sealed reply.
@@ -81,8 +95,9 @@ func (c *RequesterClient) Send(ctx context.Context, sealed *SealedReply) error {
 // requester, is reported to logf and left unanswered.
 func (p *Phone) Serve(ctx context.Context, c *RequesterClient, decide func(*Request) bool, logf func(format string, args ...any)) error {
 	seen := map[string]bool{}
+	var version uint64
 	for ctx.Err() == nil {
-		reqs, err := c.Fetch(ctx, true)
+		reqs, v, err := c.FetchChanged(ctx, version)
 		if err != nil {
 			if ctx.Err() != nil {
 				break
@@ -94,6 +109,7 @@ func (p *Phone) Serve(ctx context.Context, c *RequesterClient, decide func(*Requ
 			}
 			continue
 		}
+		version = v
 		for i := range reqs {
 			sr := &reqs[i]
 			r, err := p.Open(sr)
@@ -121,4 +137,23 @@ func (p *Phone) Serve(ctx context.Context, c *RequesterClient, decide func(*Requ
 		}
 	}
 	return ctx.Err()
+}
+
+// FetchSnapshot downloads the signed snapshot the daemon passes along. It
+// comes as it was exported: check it with OpenSnapshot.
+func (c *RequesterClient) FetchSnapshot(ctx context.Context) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimSuffix(c.URL, "/")+"/v1/snapshot", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.client().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return nil, fmt.Errorf("fetching snapshot: %s: %s", resp.Status, bytes.TrimSpace(msg))
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 256<<20))
 }

@@ -1,0 +1,461 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1B6E75F7A2BB5FB701DF0FBD /* Opcli.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9BEC938BCF5921600FDB5653 /* Opcli.xcframework */; };
+		3128CDA782BA658EE068E195 /* Views.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67D45AF548EFCC4078FAB0F4 /* Views.swift */; };
+		3D77070B1F1FD1C1630928D8 /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87D5FCEF33D8D195F4AC667C /* Model.swift */; };
+		5644D3C8A377FAB9A8C28337 /* ApproveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11D8126A6E3F17F539CC514 /* ApproveTests.swift */; };
+		70FBDB36F6F3401AD3E9F36E /* OpcliPhoneApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BE9256E88F120D087BE2D8A /* OpcliPhoneApp.swift */; };
+		BA1517A9CC1EC7FE66317FEF /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F2C7E59059962888635E20 /* Keychain.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		DD5E41E88EC9B480489F6AB7 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 879CACC50875C50DC629E6E6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 836C834024BEE3E1281A32A9;
+			remoteInfo = OpcliPhone;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		468D4B883B94BA4531EA90FD /* OpcliPhoneUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = OpcliPhoneUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		67D45AF548EFCC4078FAB0F4 /* Views.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views.swift; sourceTree = "<group>"; };
+		856900027B9E72E8A6DB749D /* OpcliPhone.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = OpcliPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		87D5FCEF33D8D195F4AC667C /* Model.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Model.swift; sourceTree = "<group>"; };
+		9BE9256E88F120D087BE2D8A /* OpcliPhoneApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpcliPhoneApp.swift; sourceTree = "<group>"; };
+		9BEC938BCF5921600FDB5653 /* Opcli.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Opcli.xcframework; sourceTree = "<group>"; };
+		C1F2C7E59059962888635E20 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
+		F11D8126A6E3F17F539CC514 /* ApproveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApproveTests.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		686EDBC4577E25FA26643AD5 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1B6E75F7A2BB5FB701DF0FBD /* Opcli.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		6AF1744F9D3F386FFD9B32CE = {
+			isa = PBXGroup;
+			children = (
+				7D063ACF6992B76E32911D48 /* OpcliPhone */,
+				FC45945857AAA380BC139821 /* OpcliPhoneUITests */,
+				9D9EEEE9617A04A188AE45A0 /* Frameworks */,
+				94C66FFCC3DE600F9FCAE0E5 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		7D063ACF6992B76E32911D48 /* OpcliPhone */ = {
+			isa = PBXGroup;
+			children = (
+				C1F2C7E59059962888635E20 /* Keychain.swift */,
+				87D5FCEF33D8D195F4AC667C /* Model.swift */,
+				9BE9256E88F120D087BE2D8A /* OpcliPhoneApp.swift */,
+				67D45AF548EFCC4078FAB0F4 /* Views.swift */,
+			);
+			path = OpcliPhone;
+			sourceTree = "<group>";
+		};
+		94C66FFCC3DE600F9FCAE0E5 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				856900027B9E72E8A6DB749D /* OpcliPhone.app */,
+				468D4B883B94BA4531EA90FD /* OpcliPhoneUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		9D9EEEE9617A04A188AE45A0 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				9BEC938BCF5921600FDB5653 /* Opcli.xcframework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		FC45945857AAA380BC139821 /* OpcliPhoneUITests */ = {
+			isa = PBXGroup;
+			children = (
+				F11D8126A6E3F17F539CC514 /* ApproveTests.swift */,
+			);
+			path = OpcliPhoneUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		140193D13F70211AB990E293 /* OpcliPhoneUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D3E352AFCBED1C78644FA00C /* Build configuration list for PBXNativeTarget "OpcliPhoneUITests" */;
+			buildPhases = (
+				FE3954DEB93CA550921E20D7 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0D0B6CC838957819F104C387 /* PBXTargetDependency */,
+			);
+			name = OpcliPhoneUITests;
+			packageProductDependencies = (
+			);
+			productName = OpcliPhoneUITests;
+			productReference = 468D4B883B94BA4531EA90FD /* OpcliPhoneUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		836C834024BEE3E1281A32A9 /* OpcliPhone */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 61B6F6B2E8AB79B339ADA22D /* Build configuration list for PBXNativeTarget "OpcliPhone" */;
+			buildPhases = (
+				6AE09420F57C521F02468599 /* Sources */,
+				686EDBC4577E25FA26643AD5 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = OpcliPhone;
+			packageProductDependencies = (
+			);
+			productName = OpcliPhone;
+			productReference = 856900027B9E72E8A6DB749D /* OpcliPhone.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		879CACC50875C50DC629E6E6 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					140193D13F70211AB990E293 = {
+						DevelopmentTeam = 8UMVHY7XWL;
+						ProvisioningStyle = Automatic;
+						TestTargetID = 836C834024BEE3E1281A32A9;
+					};
+					836C834024BEE3E1281A32A9 = {
+						DevelopmentTeam = 8UMVHY7XWL;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 46F577CC01B2E5E78112BBC7 /* Build configuration list for PBXProject "OpcliPhone" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 6AF1744F9D3F386FFD9B32CE;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				836C834024BEE3E1281A32A9 /* OpcliPhone */,
+				140193D13F70211AB990E293 /* OpcliPhoneUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		6AE09420F57C521F02468599 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BA1517A9CC1EC7FE66317FEF /* Keychain.swift in Sources */,
+				3D77070B1F1FD1C1630928D8 /* Model.swift in Sources */,
+				70FBDB36F6F3401AD3E9F36E /* OpcliPhoneApp.swift in Sources */,
+				3128CDA782BA658EE068E195 /* Views.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FE3954DEB93CA550921E20D7 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5644D3C8A377FAB9A8C28337 /* ApproveTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		0D0B6CC838957819F104C387 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 836C834024BEE3E1281A32A9 /* OpcliPhone */;
+			targetProxy = DD5E41E88EC9B480489F6AB7 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		138A5931E0C6AC194E1796F1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.jeremyschlatter.opcli.phone.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = OpcliPhone;
+			};
+			name = Release;
+		};
+		65E08B8E87B2E419393070D2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 8UMVHY7XWL;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		B5EFBEE2C87D558D7CEA6E1B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 8UMVHY7XWL;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		CF55988E13A28F3327B53836 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = opcli;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Approve requests for your secrets.";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"-lresolv",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.jeremyschlatter.opcli.phone;
+				PRODUCT_MODULE_NAME = OpcliPhone;
+				PRODUCT_NAME = opcli;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		E7E70A3B378A0197906FA4D5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = opcli;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Approve requests for your secrets.";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"-lresolv",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.jeremyschlatter.opcli.phone;
+				PRODUCT_MODULE_NAME = OpcliPhone;
+				PRODUCT_NAME = opcli;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		F833B1369DE9E78AC21CE92F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.jeremyschlatter.opcli.phone.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = OpcliPhone;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		46F577CC01B2E5E78112BBC7 /* Build configuration list for PBXProject "OpcliPhone" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B5EFBEE2C87D558D7CEA6E1B /* Debug */,
+				65E08B8E87B2E419393070D2 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		61B6F6B2E8AB79B339ADA22D /* Build configuration list for PBXNativeTarget "OpcliPhone" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CF55988E13A28F3327B53836 /* Debug */,
+				E7E70A3B378A0197906FA4D5 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D3E352AFCBED1C78644FA00C /* Build configuration list for PBXNativeTarget "OpcliPhoneUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F833B1369DE9E78AC21CE92F /* Debug */,
+				138A5931E0C6AC194E1796F1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 879CACC50875C50DC629E6E6 /* Project object */;
+}

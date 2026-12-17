@@ -1,0 +1,54 @@
+# The Xcode project is generated from this file with XcodeGen
+# (`make ios-project`); edit this, not the .xcodeproj.
+name: OpcliPhone
+options:
+  bundleIdPrefix: com.jeremyschlatter
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  base:
+    DEVELOPMENT_TEAM: 8UMVHY7XWL
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+schemes:
+  OpcliPhone:
+    build:
+      targets:
+        OpcliPhone: all
+        OpcliPhoneUITests: [test]
+    test:
+      targets: [OpcliPhoneUITests]
+targets:
+  OpcliPhone:
+    type: application
+    platform: iOS
+    sources: [OpcliPhone]
+    dependencies:
+      - framework: Opcli.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jeremyschlatter.opcli.phone
+        PRODUCT_NAME: opcli
+        PRODUCT_MODULE_NAME: OpcliPhone
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: opcli
+        INFOPLIST_KEY_NSFaceIDUsageDescription: Approve requests for your secrets.
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        # gomobile's framework is a static library, and Go needs these.
+        OTHER_LDFLAGS: [-lresolv]
+  OpcliPhoneUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [OpcliPhoneUITests]
+    dependencies:
+      - target: OpcliPhone
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jeremyschlatter.opcli.phone.uitests
+        GENERATE_INFOPLIST_FILE: YES

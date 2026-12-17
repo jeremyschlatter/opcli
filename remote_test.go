@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"opcli/remote"
+	"opcli/remote/mobile"
 	"opcli/vault"
 )
 
@@ -28,6 +29,9 @@ import (
 type remoteFixture struct {
 	requesterKey ed25519.PrivateKey
 	phone        *remote.Phone
+	exporterKey  ed25519.PrivateKey
+	snapshot     *remote.Snapshot // as exported, for signing anew
+	signed       []byte           // the snapshot, signed by exporterKey
 }
 
 func newRemoteFixture(t *testing.T) *remoteFixture {
@@ -78,6 +82,9 @@ func newRemoteFixture(t *testing.T) *remoteFixture {
 	_, phoneKey, _ := ed25519.GenerateKey(rand.Reader)
 	return &remoteFixture{
 		requesterKey: requesterKey,
+		exporterKey:  exporterKey,
+		snapshot:     snap,
+		signed:       signed,
 		phone: &remote.Phone{
 			Identity:       phoneKey,
 			Requester:      requesterKey.Public().(ed25519.PublicKey),
@@ -403,5 +410,159 @@ func TestRemote_WriteDemo(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// TestRemote_Mobile drives the phone app's Go side (package mobile) against
+// the daemon: fetching the snapshot, refusing an older one, showing a
+// request, approving it, and answering an always-allowed one by itself.
+func TestRemote_Mobile(t *testing.T) {
+	f := newRemoteFixture(t)
+	dir := t.TempDir()
+	snapPath := filepath.Join(dir, "served-snapshot")
+	if err := os.WriteFile(snapPath, f.signed, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	seed, err := mobile.NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	phonePub, err := mobile.PublicKey(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubBytes, _ := base64.StdEncoding.DecodeString(phonePub)
+
+	d := newRemoteDaemon(f.requesterKey, ed25519.PublicKey(pubBytes))
+	d.snapshotPath = snapPath
+	d.phoneTimeout = 10 * time.Second
+	d.scopeOf = func(int) (*scope, error) {
+		return &scope{key: "scope-1", agent: "claude", tdev: -1, started: time.Now()}, nil
+	}
+	srv := httptest.NewServer(d.phoneHandler())
+	t.Cleanup(srv.Close)
+
+	keys := map[string]string{}
+	for account, k := range f.phone.Keys {
+		keys[account] = base64.StdEncoding.EncodeToString(k)
+	}
+	pairing, _ := json.Marshal(map[string]any{
+		"url":             srv.URL,
+		"requester":       base64.StdEncoding.EncodeToString(f.requesterKey.Public().(ed25519.PublicKey)),
+		"exporter":        base64.StdEncoding.EncodeToString(f.exporterKey.Public().(ed25519.PublicKey)),
+		"keys":            keys,
+		"default_account": f.phone.DefaultAccount,
+	})
+	if err := mobile.CheckPairing(string(pairing)); err != nil {
+		t.Fatal(err)
+	}
+	phoneDir := filepath.Join(dir, "phone")
+	phone, err := mobile.NewPhone(phoneDir, seed, string(pairing))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if phone.SnapshotInfo() != "" {
+		t.Fatal("snapshot before any was fetched")
+	}
+	if changed, err := phone.UpdateSnapshot(); err != nil || !changed {
+		t.Fatalf("UpdateSnapshot: %v, %v", changed, err)
+	}
+	if changed, err := phone.UpdateSnapshot(); err != nil || changed {
+		t.Fatalf("UpdateSnapshot again: %v, %v", changed, err)
+	}
+	if !strings.Contains(phone.SnapshotInfo(), `"has_key":true`) {
+		t.Errorf("SnapshotInfo: %s", phone.SnapshotInfo())
+	}
+
+	// An older snapshot, properly signed, is refused: the Mac could otherwise
+	// bring back an old secret.
+	older := *f.snapshot
+	older.Created = f.snapshot.Created.Add(-time.Hour)
+	olderSigned, err := older.Sign(f.exporterKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(snapPath, olderSigned, 0600)
+	if _, err := phone.UpdateSnapshot(); err == nil || !strings.Contains(err.Error(), "older") {
+		t.Errorf("older snapshot: err = %v", err)
+	}
+	// And a new phone, starting from what this one saved, still has it.
+	if p2, err := mobile.NewPhone(phoneDir, seed, string(pairing)); err != nil || p2.SnapshotInfo() == "" {
+		t.Fatalf("reopening: %v", err)
+	}
+
+	// Nothing waiting: Wait returns an empty list, at once the first time.
+	if got, err := phone.Wait(); err != nil || got != "[]" {
+		t.Fatalf("Wait = %s, %v", got, err)
+	}
+
+	ask := func(ref string) chan *agentResponse {
+		c := make(chan *agentResponse, 1)
+		go func() {
+			c <- d.handle(context.Background(), 1, &agentRequest{Command: "read", Refs: []string{ref}})
+		}()
+		return c
+	}
+
+	// An always-allowed ref is answered inside Wait, never shown.
+	robot := ask("op://work:Shared/Robot Token/token")
+	got, err := phone.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "[]" {
+		t.Errorf("always-allowed request shown: %s", got)
+	}
+	if r := <-robot; r.Values["op://work:Shared/Robot Token/token"] != "robot-token-789" {
+		t.Errorf("always-allowed: %+v", r)
+	}
+
+	// Another is shown, and approving it sends the value.
+	ref := "op://Private/Test Login/password"
+	resp := ask(ref)
+	var views []struct {
+		ID    string       `json:"id"`
+		Refs  []string     `json:"refs"`
+		Scope remote.Scope `json:"scope"`
+	}
+	for len(views) == 0 {
+		got, err := phone.Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(got), &views); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(views) != 1 || views[0].Refs[0] != ref || views[0].Scope.Agent != "claude" {
+		t.Fatalf("views: %+v", views)
+	}
+	if err := phone.Answer(views[0].ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if r := <-resp; r.Values[ref] != "secret123" {
+		t.Errorf("approved: %+v", r)
+	}
+	if err := phone.Answer(views[0].ID, true); err == nil {
+		t.Error("answered the same request twice")
+	}
+
+	// Cancel ends a Wait that would otherwise sit for half a minute. (The
+	// first Wait sees the answered request leave.)
+	if got, err := phone.Wait(); err != nil || got != "[]" {
+		t.Fatalf("Wait after answering = %s, %v", got, err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := phone.Wait(); done <- err }()
+	time.Sleep(100 * time.Millisecond)
+	phone.Cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("cancelled Wait returned no error")
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("Cancel didn't end Wait")
 	}
 }

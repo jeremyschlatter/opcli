@@ -1,0 +1,79 @@
+#!/bin/sh
+# Test the iOS app in the simulator against a real daemon, on the test
+# database: the app pairs with the daemon, fetches its snapshot, approves one
+# request from opcli and declines another.
+#
+#   scripts/ios-sim-test [SIMULATOR NAME]
+#
+# Screenshots end up in the .xcresult it names.
+set -eu
+cd "$(dirname "$0")/.."
+sim=${1:-iPhone 18 Pro}
+dir=$(mktemp -d /tmp/opcli-ios.XXXXXX) # short: it holds a unix socket
+scripts/remote-demo "$dir" >/dev/null
+make ios-framework >/dev/null
+
+port=7578
+OPCLI_REMOTE_DIR=$dir/mac OPCLI_TEST_DATA_DIR=$dir "$dir/opcli" remote serve \
+	--listen 127.0.0.1:$port --phone-key "$dir/phone.key.pub" --snapshot "$dir/snapshot.json" \
+	2>"$dir/daemon.log" &
+daemon=$!
+trap 'kill $daemon 2>/dev/null; wait $daemon 2>/dev/null; rm -rf "$dir"' EXIT
+while [ ! -S "$dir/mac/agent.sock" ]; do sleep 0.2; done
+
+pairing=$(python3 - "$dir" $port <<'PY'
+import json, sys
+d, port = sys.argv[1], sys.argv[2]
+rd = lambda f: open(f"{d}/{f}").read().strip()
+print(json.dumps({
+    "url": f"http://127.0.0.1:{port}",
+    "requester": rd("mac/requester.pub"),
+    "exporter": rd("exporter.pub"),
+    "keys": json.load(open(f"{d}/keys.json")),
+    "default_account": "test-account-uuid-1234",
+}))
+PY
+)
+
+xcodebuild -project ios/OpcliPhone.xcodeproj -scheme OpcliPhone \
+	-destination "platform=iOS Simulator,name=$sim" -derivedDataPath .runtime/xcode \
+	build-for-testing -quiet
+
+# opcli asks once to be approved, then once to be declined.
+ask() {
+	OPCLI_REMOTE=1 OPCLI_REMOTE_DIR=$dir/mac OPCLI_TEST_DATA_DIR=$dir "$dir/opcli" read "$1"
+}
+asked() { # name, ref
+	code=0
+	ask "$2" >"$dir/$1.out" 2>&1 || code=$?
+	echo $code >"$dir/$1.code"
+}
+(
+	asked approved 'op://Private/Test Login/password'
+	sleep 3
+	asked declined 'op://work:Shared/Work Login/password'
+) &
+asker=$!
+
+result=.runtime/ios-sim-test.xcresult
+rm -rf "$result"
+status=0
+TEST_RUNNER_OPCLI_PAIRING=$pairing TEST_RUNNER_OPCLI_IDENTITY_SEED=$(cat "$dir/phone.key") \
+	xcodebuild -project ios/OpcliPhone.xcodeproj -scheme OpcliPhone \
+	-destination "platform=iOS Simulator,name=$sim" -derivedDataPath .runtime/xcode \
+	-resultBundlePath "$result" test-without-building -quiet || status=$?
+wait $asker || true
+
+check() { # name, want exit code, want output (substring)
+	code=$(cat "$dir/$1.code" 2>/dev/null || echo none)
+	if [ "$code" = "$2" ] && grep -q "$3" "$dir/$1.out"; then
+		echo "ok: $1 (exit $code)"
+	else
+		echo "FAIL: $1: exit $code, want $2; output:"; cat "$dir/$1.out"; status=1
+	fi
+}
+check approved 0 secret123
+check declined 3 'declined on the phone'
+echo "screenshots: $result"
+[ $status = 0 ] || { echo "daemon log:"; cat "$dir/daemon.log"; }
+exit $status

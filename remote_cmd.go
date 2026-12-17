@@ -90,11 +90,12 @@ const remoteUsage = `Usage: opcli remote <command>
                        the phone. Needs no approval: nothing is decrypted.
   exporter-key         Print the exporter key's public half, for the phone
                        to trust.
-  serve --listen <addr> --phone-key <file>
+  serve --listen <addr> --phone-key <file> [--snapshot <file>]
                        Run the daemon that opcli asks in remote mode
                        (OPCLI_REMOTE=1), and that the phone answers. Listen
                        on a tailnet address only. The phone key file holds
-                       the phone's public key, as base64.`
+                       the phone's public key, as base64. With --snapshot,
+                       the phone can fetch that snapshot from the daemon.`
 
 func cmdRemote(args []string) error {
 	if len(args) == 0 {

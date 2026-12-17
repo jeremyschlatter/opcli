@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -29,7 +30,8 @@ import (
 //
 // The phone talks to it over HTTP, which should be reachable only over the
 // tailnet: GET /v1/requests to fetch requests waiting for it, POST
-// /v1/replies to answer one. Requests are signed by the daemon and replies
+// /v1/replies to answer one,
+// GET /v1/snapshot for the latest snapshot. Requests are signed by the daemon and replies
 // by the phone, so neither has to trust the network for anything but
 // staying up. (Anything on the network can see the requests, though:
 // which refs, and the title of the session that wants them.)
@@ -55,6 +57,9 @@ type remoteDaemon struct {
 	identity ed25519.PrivateKey
 	phone    ed25519.PublicKey
 	host     string
+	// snapshotPath is the signed snapshot served to the phone, read anew for
+	// each fetch so that it can be replaced while the daemon runs.
+	snapshotPath string
 	// scopeOf finds the scope of the process at the other end of a
 	// connection, by its pid. Tests replace it.
 	scopeOf func(pid int) (*scope, error)
@@ -64,7 +69,8 @@ type remoteDaemon struct {
 
 	mu        sync.Mutex
 	pending   map[string]*pendingRemote // by request ID
-	changed   chan struct{}             // closed when a request is added, for long polls
+	changed   chan struct{}             // closed when a request is added or goes, for long polls
+	version   uint64                    // counts those changes
 	approvals map[string]*remoteApproval
 }
 
@@ -91,7 +97,9 @@ func newRemoteDaemon(identity ed25519.PrivateKey, phone ed25519.PublicKey) *remo
 		now:          time.Now,
 		pending:      map[string]*pendingRemote{},
 		changed:      make(chan struct{}),
-		approvals:    map[string]*remoteApproval{},
+		// Not 0, nor what a phone saw from an earlier run of the daemon.
+		version:   uint64(time.Now().UnixNano()),
+		approvals: map[string]*remoteApproval{},
 	}
 }
 
@@ -159,12 +167,12 @@ func (d *remoteDaemon) handle(ctx context.Context, pid int, ar *agentRequest) *a
 	p := &pendingRemote{req: pr, done: make(chan *remote.Reply, 1)}
 	d.mu.Lock()
 	d.pending[pr.ID] = p
-	close(d.changed)
-	d.changed = make(chan struct{})
+	d.notifyLocked()
 	d.mu.Unlock()
 	defer func() {
 		d.mu.Lock()
 		delete(d.pending, pr.ID)
+		d.notifyLocked()
 		d.mu.Unlock()
 	}()
 
@@ -191,6 +199,13 @@ func (d *remoteDaemon) handle(ctx context.Context, pid int, ar *agentRequest) *a
 	d.mu.Unlock()
 	resp.Errors = reply.Errors
 	return resp
+}
+
+// notifyLocked wakes the phone's long polls: the waiting requests changed.
+func (d *remoteDaemon) notifyLocked() {
+	d.version++
+	close(d.changed)
+	d.changed = make(chan struct{})
 }
 
 // serveAgents answers opcli's requests on the unix socket.
@@ -243,8 +258,20 @@ func peerPID(conn *net.UnixConn) (int, error) {
 // phoneHandler serves the phone.
 func (d *remoteDaemon) phoneHandler() http.Handler {
 	mux := http.NewServeMux()
+	// Long poll. With ?since=V (a version from the X-Opcli-Version header of
+	// an earlier answer), it waits until the waiting requests are no longer
+	// as they were at V; without it, until there are any. ?wait=0 answers at
+	// once.
 	mux.HandleFunc("GET /v1/requests", func(w http.ResponseWriter, r *http.Request) {
-		// Long poll: wait a while for a request if there is none.
+		q := r.URL.Query()
+		since, hasSince := uint64(0), q.Has("since")
+		if hasSince {
+			var err error
+			if since, err = strconv.ParseUint(q.Get("since"), 10, 64); err != nil {
+				http.Error(w, "bad since", http.StatusBadRequest)
+				return
+			}
+		}
 		deadline := time.After(25 * time.Second)
 		for {
 			d.mu.Lock()
@@ -252,23 +279,47 @@ func (d *remoteDaemon) phoneHandler() http.Handler {
 			for _, p := range d.pending {
 				reqs = append(reqs, p.req.Signed)
 			}
-			changed := d.changed
+			changed, version := d.changed, d.version
 			d.mu.Unlock()
-			if len(reqs) > 0 || r.URL.Query().Get("wait") == "0" {
-				w.Header().Set("Content-Type", "application/json")
-				json.NewEncoder(w).Encode(reqs)
-				return
+			ready := len(reqs) > 0
+			if hasSince {
+				ready = version != since
 			}
-			select {
-			case <-changed:
-			case <-deadline:
-				w.Header().Set("Content-Type", "application/json")
-				w.Write([]byte("[]\n"))
-				return
-			case <-r.Context().Done():
-				return
+			if !ready && q.Get("wait") != "0" {
+				select {
+				case <-changed:
+					continue
+				case <-deadline:
+				case <-r.Context().Done():
+					return
+				}
 			}
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Opcli-Version", strconv.FormatUint(version, 10))
+			json.NewEncoder(w).Encode(reqs)
+			return
 		}
+	})
+	// The snapshot is passed along as it is: the phone checks its signature
+	// against the exporter's key, so the daemon need not be trusted with it.
+	mux.HandleFunc("GET /v1/snapshot", func(w http.ResponseWriter, r *http.Request) {
+		if d.snapshotPath == "" {
+			http.Error(w, "this daemon has no snapshot (see --snapshot)", http.StatusNotFound)
+			return
+		}
+		f, err := os.Open(d.snapshotPath)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		http.ServeContent(w, r, "", info.ModTime(), f)
 	})
 	mux.HandleFunc("POST /v1/replies", func(w http.ResponseWriter, r *http.Request) {
 		var sealed remote.SealedReply
@@ -307,13 +358,15 @@ func remoteSocketPath() (string, error) {
 }
 
 func cmdRemoteServe(args []string) error {
-	var listen, phoneKeyPath string
+	var listen, phoneKeyPath, snapshotPath string
 	for i := 0; i+1 < len(args); i += 2 {
 		switch args[i] {
 		case "--listen":
 			listen = args[i+1]
 		case "--phone-key":
 			phoneKeyPath = args[i+1]
+		case "--snapshot":
+			snapshotPath = args[i+1]
 		default:
 			return fmt.Errorf("unknown flag %s\n\n%s", args[i], remoteUsage)
 		}
@@ -330,6 +383,7 @@ func cmdRemoteServe(args []string) error {
 		return err
 	}
 	d := newRemoteDaemon(identity, phone)
+	d.snapshotPath = snapshotPath
 	if dir, err := remoteDir(); err == nil {
 		os.WriteFile(filepath.Join(dir, "requester.pub"), []byte(publicKeyString(identity)+"\n"), 0644)
 	}

@@ -26,7 +26,7 @@ MACOS_MIN := 12.0
 export MACOSX_DEPLOYMENT_TARGET := $(MACOS_MIN)
 export CGO_CFLAGS := -mmacosx-version-min=$(MACOS_MIN)
 
-.PHONY: all clean sign sign-test test update-plugins
+.PHONY: all clean sign sign-test test update-plugins ios-framework ios-project
 
 all: opcli
 
@@ -82,6 +82,20 @@ sign: opcli
 sign-test: opcli-test
 	scripts/bundle opcli-test opcli-test opcli-test.app
 
+# The iOS app (see ios/): its Go side, bound by gomobile, then the Xcode
+# project, generated from ios/project.yml. Open ios/OpcliPhone.xcodeproj to
+# run it; scripts/ios-sim-test tests it in the simulator.
+ios-framework: ios/Opcli.xcframework
+ios/Opcli.xcframework: $(shell find remote vault -name '*.go') go.mod go.sum
+	@mkdir -p .runtime/bin
+	go build -o .runtime/bin/gobind golang.org/x/mobile/cmd/gobind
+	go build -o .runtime/bin/gomobile golang.org/x/mobile/cmd/gomobile
+	rm -rf $@
+	PATH="$(CURDIR)/.runtime/bin:$$PATH" gomobile bind -target ios,iossimulator -iosversion 17.0 -o $@ ./remote/mobile
+
+ios-project:
+	cd ios && nix run nixpkgs#xcodegen -- generate
+
 clean:
-	rm -rf opcli.app opcli-test.app
+	rm -rf opcli.app opcli-test.app ios/Opcli.xcframework
 	rm -f opcli opcli-test libtouchid.a libtouchid_stub.a touchid.o touchid_stub.o
