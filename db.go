@@ -489,3 +489,31 @@ func getItems(db *sql.DB, accountUUID, vaultUUID string) ([]Item, error) {
 
 	return items, nil
 }
+
+// getKeysets retrieves all of an account's keysets.
+func getKeysets(db *sql.DB, accountUUID string) ([]Keyset, error) {
+	t0 := time.Now()
+	rows, err := db.Query(`
+		SELECT key_name, data FROM objects_associated
+		WHERE account_uuid = ? AND type = 36
+	`, accountUUID)
+	logQueryTime("getKeysets", t0)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query keysets: %w", err)
+	}
+	defer rows.Close()
+
+	var keysets []Keyset
+	for rows.Next() {
+		var keyset Keyset
+		var data []byte
+		if err := rows.Scan(&keyset.KeysetUUID, &data); err != nil {
+			return nil, fmt.Errorf("failed to scan keyset row: %w", err)
+		}
+		if err := json.Unmarshal(data, &keyset); err != nil {
+			return nil, fmt.Errorf("failed to parse keyset data: %w", err)
+		}
+		keysets = append(keysets, keyset)
+	}
+	return keysets, rows.Err()
+}

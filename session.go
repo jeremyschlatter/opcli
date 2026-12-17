@@ -89,9 +89,25 @@ func currentScope() (*scope, error) {
 	if testSessionKey != "" {
 		return &scope{key: testSessionKey, tdev: -1}, nil
 	}
+	return scopeFrom(os.Getppid())
+}
 
+// scopeOfProcess is the scope that process pid is in, as currentScope would
+// find it if pid were us: the remote daemon (see remote_serve.go) gives
+// approvals to the scope of whatever connects to it, which it finds this way
+// rather than taking the client's word for it.
+func scopeOfProcess(pid int) (*scope, error) {
+	kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil {
+		return nil, fmt.Errorf("looking up process %d: %w", pid, err)
+	}
+	return scopeFrom(int(kp.Eproc.Ppid))
+}
+
+// scopeFrom walks up from pid (inclusive) to find the scope.
+func scopeFrom(pid int) (*scope, error) {
 	var tab *scope
-	for pid := os.Getppid(); pid > 1; {
+	for pid > 1 {
 		kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 		if err != nil {
 			return nil, fmt.Errorf("looking up ancestor process %d: %w", pid, err)

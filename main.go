@@ -2,9 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/sha1"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -12,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"maps"
-	"math/big"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -30,6 +26,7 @@ import (
 	"golang.org/x/term"
 
 	"opcli/migrations"
+	"opcli/vault"
 )
 
 // AppKit requires GUI work to happen on pthread_main_np() — the process's
@@ -244,6 +241,10 @@ func main() {
 			fatal(err)
 		}
 		os.Exit(code)
+	case "remote":
+		if err := cmdRemote(args[2:]); err != nil {
+			fatal(err)
+		}
 	case "versioned-backup-poll":
 		if err := cmdVersionedBackupPoll(); err != nil {
 			fatal(err)
@@ -516,11 +517,19 @@ type AccountKeychains struct {
 	accounts       map[string]*AccountKeychain // keyed by account UUID
 	store          *CredentialStore
 	authorized     bool // Touch ID covers what this command reads: see authorize
+
+	// In remote mode (see remote_client.go), the daemon gets the values, and
+	// these are what it sent: by ref.
+	remote                     bool
+	remoteValues, remoteErrors map[string]string
 }
 
 // authorize makes sure the user has approved, with Touch ID, each thing the
 // command is about to read. Nothing can be read before it: get refuses.
 func (aks *AccountKeychains) authorize(grants ...Grant) error {
+	if aks.remote {
+		return errRemoteUnsupported
+	}
 	if err := Authorize(grants); err != nil {
 		return err
 	}
@@ -528,28 +537,19 @@ func (aks *AccountKeychains) authorize(grants ...Grant) error {
 	return nil
 }
 
-// alwaysAllowedNote is the title of an item that a vault can hold to let some
-// of its own refs be read without Touch ID: the item's notes list them, one
-// per line. A ref can be in quotes, and can follow the name of the one command
-// it is allowed for:
-//
-//	op://Robots/healthchecks/api key
-//	ssh-sign "op://Jeremy/commit signing/private key"
-//
-// Only refs into the note's own vault count, so being able to write to one
-// vault lets nobody open up another.
-const alwaysAllowedNote = "opcli always-allowed refs"
-
 // authorizeRefs is authorize for op:// URIs that will go to resolveRef, on
 // behalf of the named command. The ones that their vault always allows need
-// no approval.
+// no approval: see vault.AlwaysAllowedTitle.
 func (aks *AccountKeychains) authorizeRefs(command string, uris ...string) error {
+	if aks.remote {
+		return aks.authorizeRemote(command, uris)
+	}
 	var needApproval []string
 	{
 		aks.authorized = true        // to read the notes, and nothing else
 		notes := map[string]string{} // by vault UUID
 		for _, uri := range uris {
-			account, vaultName, itemName, sectionName, fieldName, err := parseRef(uri)
+			account, vaultName, _, _, _, err := parseRef(uri)
 			if err != nil {
 				return err
 			}
@@ -564,35 +564,12 @@ func (aks *AccountKeychains) authorizeRefs(command string, uris ...string) error
 			}
 			note, ok := notes[vaultUUID]
 			if !ok {
-				item, err := ak.findItemByName(vaultUUID, alwaysAllowedNote, nil)
-				if err == nil {
-					details, err := ak.decryptDetail(vaultUUID, &item.EncDetails)
-					if err != nil {
-						return err
-					}
-					note = details.Extras["notesPlain"]
-				} else if !errors.Is(err, errNotFound) {
+				if note, err = ak.AlwaysAllowedNote(vaultUUID); err != nil {
 					return err
 				}
 				notes[vaultUUID] = note
 			}
-			// A line matches if it is the same ref, whatever account either
-			// names: the note is in the vault that this ref resolved to.
-			allowed := false
-			for line := range strings.Lines(note) {
-				lineCommand, ref := command, strings.TrimSpace(line)
-				if !strings.HasPrefix(ref, "op://") && !strings.HasPrefix(ref, `"`) {
-					lineCommand, ref, _ = strings.Cut(ref, " ")
-					ref = strings.TrimSpace(ref)
-				}
-				if len(ref) >= 2 && ref[0] == '"' && ref[len(ref)-1] == '"' {
-					ref = ref[1 : len(ref)-1]
-				}
-				_, v, i, s, f, err := parseRef(ref)
-				allowed = allowed || err == nil && lineCommand == command &&
-					[4]string{v, i, s, f} == [4]string{vaultName, itemName, sectionName, fieldName}
-			}
-			if !allowed {
+			if !vault.NoteAllows(note, command, uri) {
 				needApproval = append(needApproval, uri)
 			}
 		}
@@ -626,6 +603,12 @@ func (aks *AccountKeychains) authorizeEverything(accounts []string) error {
 }
 
 func openKeychains(accountFlag string, t *timer) (*AccountKeychains, error) {
+	if remoteMode() {
+		if accountFlag != "" || os.Getenv("OP_ACCOUNT") != "" {
+			return nil, errors.New("--account and OP_ACCOUNT are not available in remote mode yet: name the account in the ref, op://account:vault/...")
+		}
+		return &AccountKeychains{remote: true}, nil
+	}
 	// Start DB open in background
 	dbCh := make(chan struct {
 		*sql.DB
@@ -745,356 +728,71 @@ func (aks *AccountKeychains) get(identifier string, t *timer) (*AccountKeychain,
 }
 
 func (aks *AccountKeychains) Close() {
+	if aks.remote {
+		return
+	}
 	if db, err := aks.getDB(); err == nil {
 		db.Close()
 	}
 }
 
 // AccountKeychain holds decrypted keys for accessing a single account's vault items.
-type AccountKeychain struct {
-	db              *sql.DB                    // borrowed from AccountKeychains
-	accountUUID     string                     // 1Password account UUID
-	accountType     string                     // I=Individual, F=Family, T=Teams, B=Business
-	primaryKeysetID string                     // UUID of the primary keyset
-	primarySymKey   []byte                     // Decrypted primary symmetric key
-	keysetRSAKeys   map[string]*rsa.PrivateKey // keyset UUID -> RSA private key
-	keysetSymKeys   map[string][]byte          // keyset UUID -> symmetric key
-	keysetMu        sync.RWMutex               // protects keysetRSAKeys and keysetSymKeys
-	vaultKeys       map[string][]byte          // vault UUID -> symmetric key
-	vaultKeysMu     sync.RWMutex               // protects vaultKeys for concurrent access
-}
+type AccountKeychain = vault.Keychain
 
+// newAccountKeychain opens an account in the 1Password app's database. The
+// account password and Secret Key decrypt the primary keyset's symmetric
+// key, which is cached in the keychain: deriving it is slow.
 func newAccountKeychain(db *sql.DB, password, secretKey, email, accountUUID, accountType string, t *timer) (*AccountKeychain, error) {
-	vk := &AccountKeychain{
-		db:            db,
-		accountUUID:   accountUUID,
-		accountType:   accountType,
-		keysetRSAKeys: make(map[string]*rsa.PrivateKey),
-		keysetSymKeys: make(map[string][]byte),
-		vaultKeys:     make(map[string][]byte),
+	mark := func(step string) {
+		if t != nil {
+			t.mark(step)
+		}
 	}
+	src := dbSource{db}
 
-	// Get primary keyset
-	keyset, err := getPrimaryKeyset(db, accountUUID)
+	keyset, err := src.PrimaryKeyset(accountUUID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get primary keyset: %w", err)
 	}
-	vk.primaryKeysetID = keyset.KeysetUUID
-	if t != nil {
-		t.mark("  get primary keyset (DB)")
-	}
+	mark("  get primary keyset (DB)")
 
 	// Try to use cached symmetric key (avoids expensive PBKDF2)
 	// Cache key includes salt so it invalidates if credentials change
 	cacheKey := keyset.KeysetUUID + "-" + keyset.EncSymKey.P2s
-	if cached, err := GetCachedSymKey(accountUUID, cacheKey); err == nil {
-		vk.primarySymKey = cached
-		if t != nil {
-			t.mark("  symmetric key (cached)")
-		}
+	symKey, err := GetCachedSymKey(accountUUID, cacheKey)
+	if err == nil {
+		mark("  symmetric key (cached)")
 	} else {
 		// Decrypt the symmetric key using 2SKD (PBKDF2 - expensive!)
-		decryptedSymKeyJSON, err := decryptPBES2(&keyset.EncSymKey, secretKey, password, email)
+		decryptedSymKeyJSON, err := vault.DecryptPBES2(&keyset.EncSymKey, secretKey, password, email)
 		if err != nil {
 			return nil, fmt.Errorf("failed to decrypt symmetric key: %w", err)
 		}
-		if t != nil {
-			t.mark("  PBKDF2 key derivation")
-		}
+		mark("  PBKDF2 key derivation")
 
-		// Extract the actual key bytes from the JWK
-		vk.primarySymKey, err = extractSymmetricKey(decryptedSymKeyJSON)
+		symKey, err = vault.ExtractSymmetricKey(decryptedSymKeyJSON)
 		if err != nil {
 			return nil, fmt.Errorf("failed to extract symmetric key: %w", err)
 		}
 
 		// Cache for next time (ignore errors - caching is best-effort)
-		SetCachedSymKey(accountUUID, cacheKey, vk.primarySymKey)
-	}
-	vk.keysetSymKeys[keyset.KeysetUUID] = vk.primarySymKey
-
-	// Decrypt the RSA private key
-	decryptedPriKeyJSON, err := decryptEncryptedData(&keyset.EncPriKey, vk.primarySymKey)
-	if err != nil {
-		return nil, fmt.Errorf("failed to decrypt private key: %w", err)
+		SetCachedSymKey(accountUUID, cacheKey, symKey)
 	}
 
-	primaryRSA, err := parseRSAPrivateKey(decryptedPriKeyJSON)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse RSA private key: %w", err)
-	}
-	vk.keysetRSAKeys[keyset.KeysetUUID] = primaryRSA
-	if t != nil {
-		t.mark("  decrypt RSA key")
-	}
-
-	return vk, nil
-}
-
-// getKeysetRSAKey returns the RSA private key for a keyset, decrypting it if needed
-func (vk *AccountKeychain) getKeysetRSAKey(keysetUUID string) (*rsa.PrivateKey, error) {
-	// Check cache with read lock
-	vk.keysetMu.RLock()
-	if rsaKey, ok := vk.keysetRSAKeys[keysetUUID]; ok {
-		vk.keysetMu.RUnlock()
-		return rsaKey, nil
-	}
-	// Get parent RSA key while holding read lock (primary is always available)
-	parentRSA := vk.keysetRSAKeys[vk.primaryKeysetID]
-	vk.keysetMu.RUnlock()
-
-	// Get the keyset (no lock needed for DB read)
-	keyset, err := getKeyset(vk.db, vk.accountUUID, keysetUUID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get keyset %s: %w", keysetUUID, err)
-	}
-
-	// Non-primary keysets need their parent's RSA key
-	if keyset.EncryptedBy != vk.primaryKeysetID {
-		vk.keysetMu.RLock()
-		var ok bool
-		parentRSA, ok = vk.keysetRSAKeys[keyset.EncryptedBy]
-		vk.keysetMu.RUnlock()
-		if !ok {
-			return nil, fmt.Errorf("cannot decrypt keyset %s: parent keyset %s unavailable",
-				keysetUUID, keyset.EncryptedBy)
-		}
-	}
-
-	// Decrypt sym key using primary RSA (no lock needed for decryption)
-	symKeyData, err := base64URLDecode(keyset.EncSymKey.Data)
-	if err != nil {
-		return nil, fmt.Errorf("failed to decode keyset sym key: %w", err)
-	}
-
-	decryptedSymKeyJSON, err := rsaDecryptOAEP(parentRSA, symKeyData)
-	if err != nil {
-		return nil, fmt.Errorf("failed to RSA decrypt keyset sym key: %w", err)
-	}
-
-	symKey, err := extractSymmetricKey(decryptedSymKeyJSON)
-	if err != nil {
-		return nil, fmt.Errorf("failed to extract keyset sym key: %w", err)
-	}
-
-	// Decrypt the RSA private key
-	decryptedPriKeyJSON, err := decryptEncryptedData(&keyset.EncPriKey, symKey)
-	if err != nil {
-		return nil, fmt.Errorf("failed to decrypt keyset private key: %w", err)
-	}
-
-	rsaKey, err := parseRSAPrivateKey(decryptedPriKeyJSON)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse keyset RSA key: %w", err)
-	}
-
-	// Cache result (write lock)
-	vk.keysetMu.Lock()
-	vk.keysetSymKeys[keysetUUID] = symKey
-	vk.keysetRSAKeys[keysetUUID] = rsaKey
-	vk.keysetMu.Unlock()
-
-	return rsaKey, nil
-}
-
-// getVaultKey retrieves or decrypts the vault key for the given vault UUID
-func (vk *AccountKeychain) getVaultKey(vaultUUID string) ([]byte, error) {
-	// Check cache first (read lock)
-	vk.vaultKeysMu.RLock()
-	if key, ok := vk.vaultKeys[vaultUUID]; ok {
-		vk.vaultKeysMu.RUnlock()
-		return key, nil
-	}
-	vk.vaultKeysMu.RUnlock()
-
-	// Get vault data
-	vault, err := getVaultByUUID(vk.db, vk.accountUUID, vaultUUID)
+	ak, err := vault.NewKeychain(src, accountUUID, accountType, keyset, symKey)
 	if err != nil {
 		return nil, err
 	}
-
-	// Get the RSA key for the keyset that encrypted this vault key
-	rsaKey, err := vk.getKeysetRSAKey(vault.EncVaultKey.Kid)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get keyset RSA key: %w", err)
-	}
-
-	// Decrypt vault key using RSA-OAEP
-	keyData, err := base64URLDecode(vault.EncVaultKey.Data)
-	if err != nil {
-		return nil, fmt.Errorf("failed to decode vault key data: %w", err)
-	}
-
-	decryptedKeyJSON, err := rsaDecryptOAEP(rsaKey, keyData)
-	if err != nil {
-		return nil, fmt.Errorf("failed to RSA decrypt vault key: %w", err)
-	}
-
-	// Extract the symmetric key from JWK
-	key, err := extractSymmetricKey(decryptedKeyJSON)
-	if err != nil {
-		return nil, fmt.Errorf("failed to extract vault symmetric key: %w", err)
-	}
-
-	// Cache the key (write lock)
-	vk.vaultKeysMu.Lock()
-	vk.vaultKeys[vaultUUID] = key
-	vk.vaultKeysMu.Unlock()
-
-	return key, nil
-}
-
-// decryptOverview decrypts an item overview using the vault key
-func (vk *AccountKeychain) decryptOverview(vaultUUID string, encOverview *EncryptedData) (*DecryptedOverview, error) {
-	key, err := vk.getVaultKey(vaultUUID)
-	if err != nil {
-		return nil, err
-	}
-
-	decrypted, err := decryptEncryptedData(encOverview, key)
-	if err != nil {
-		return nil, fmt.Errorf("failed to decrypt overview: %w", err)
-	}
-
-	var overview DecryptedOverview
-	if err := json.Unmarshal(decrypted, &overview); err != nil {
-		return nil, fmt.Errorf("failed to parse decrypted overview: %w", err)
-	}
-
-	return &overview, nil
-}
-
-// decryptDetail decrypts item details using the vault key
-func (vk *AccountKeychain) decryptDetail(vaultUUID string, encDetails *EncryptedData) (*DecryptedItem, error) {
-	key, err := vk.getVaultKey(vaultUUID)
-	if err != nil {
-		return nil, err
-	}
-
-	decrypted, err := decryptEncryptedData(encDetails, key)
-	if err != nil {
-		return nil, fmt.Errorf("failed to decrypt details: %w", err)
-	}
-
-	var item DecryptedItem
-	if err := json.Unmarshal(decrypted, &item); err != nil {
-		return nil, fmt.Errorf("failed to parse decrypted details: %w", err)
-	}
-
-	return &item, nil
-}
-
-// decryptVaultName decrypts the vault attributes and returns the display name and raw name.
-func (vk *AccountKeychain) decryptVaultName(v *Vault) (displayName, rawName string, err error) {
-	key, err := vk.getVaultKey(v.VaultUUID)
-	if err != nil {
-		return "", "", err
-	}
-
-	attrsJSON, err := decryptEncryptedData(&v.EncAttrs, key)
-	if err != nil {
-		return "", "", fmt.Errorf("failed to decrypt vault attrs: %w", err)
-	}
-
-	var attrs struct {
-		Name string `json:"name"`
-	}
-	if err := json.Unmarshal(attrsJSON, &attrs); err != nil {
-		return "", "", fmt.Errorf("failed to parse decrypted attrs: %w", err)
-	}
-
-	return vaultDisplayName(v.VaultType, vk.accountType, attrs.Name), attrs.Name, nil
-}
-
-// errNotFound is what findVaultByName, findItemByName and findField fail with
-// (wrapped) when nothing has that name.
-var errNotFound = errors.New("not found")
-
-// findVaultByName finds a vault by name or UUID.
-func (vk *AccountKeychain) findVaultByName(vaultName string, displayOnly bool, t *timer) (string, error) {
-	vaults, err := getVaults(vk.db, vk.accountUUID)
-	if err != nil {
-		return "", err
-	}
+	mark("  decrypt RSA key")
 	if t != nil {
-		t.mark(fmt.Sprintf("    getVaults (%d vaults)", len(vaults)))
+		ak.Trace = t.mark
 	}
-
-	// Check for UUID match first (no decryption needed)
-	for _, v := range vaults {
-		if v.VaultUUID == vaultName {
-			if t != nil {
-				t.mark("    matched by UUID")
-			}
-			return v.VaultUUID, nil
-		}
-	}
-
-	// Decrypt all vault names in parallel
-	type vaultResult struct {
-		index       int
-		uuid        string
-		displayName string
-		rawName     string
-	}
-	results := make(chan vaultResult, len(vaults))
-	for i, v := range vaults {
-		go func(idx int, vault Vault) {
-			displayName, rawName, err := vk.decryptVaultName(&vault)
-			if err != nil {
-				results <- vaultResult{index: idx}
-				return
-			}
-			results <- vaultResult{idx, vault.VaultUUID, displayName, rawName}
-		}(i, v)
-	}
-
-	// Collect results and check for match
-	decrypted := make([]vaultResult, len(vaults))
-	for range vaults {
-		r := <-results
-		decrypted[r.index] = r
-	}
-	if t != nil {
-		t.mark(fmt.Sprintf("    decrypt %d vault names (parallel)", len(vaults)))
-	}
-
-	// Find match
-	for _, r := range decrypted {
-		if r.uuid != "" && (r.displayName == vaultName || !displayOnly && r.rawName == vaultName) {
-			return r.uuid, nil
-		}
-	}
-
-	return "", fmt.Errorf("vault %w: %s", errNotFound, vaultName)
+	return ak, nil
 }
 
-// findItemByName finds an item in a vault by title or UUID.
-func (vk *AccountKeychain) findItemByName(vaultUUID, itemName string, t *timer) (*Item, error) {
-	items, err := getItems(vk.db, vk.accountUUID, vaultUUID)
-	if err != nil {
-		return nil, err
-	}
-	if t != nil {
-		t.mark(fmt.Sprintf("    getItems (%d items)", len(items)))
-	}
-
-	for i := range items {
-		overview, err := vk.decryptOverview(vaultUUID, &items[i].EncOverview)
-		if err != nil {
-			return nil, fmt.Errorf("failed to decrypt overview of item %s: %w", items[i].UUID, err)
-		}
-
-		if overview.Title == itemName || items[i].UUID == itemName {
-			if t != nil {
-				t.mark(fmt.Sprintf("    decrypt %d item overviews", i+1))
-			}
-			return &items[i], nil
-		}
-	}
-
-	return nil, fmt.Errorf("item %w: %s", errNotFound, itemName)
-}
+// errNotFound is what lookups by name fail with (wrapped) when nothing has
+// that name.
+var errNotFound = vault.ErrNotFound
 
 // cmdRead takes the flags that `op read` does.
 func cmdRead(args []string, accountFlag string) error {
@@ -1186,29 +884,8 @@ func cmdRead(args []string, accountFlag string) error {
 
 // parseRef splits an op://[account:]vault/item/[section/]field URI. account
 // and section are "" when it has none.
-func parseRef(uri string) (account, vault, item, section, field string, err error) {
-	if !strings.HasPrefix(uri, "op://") {
-		return "", "", "", "", "", fmt.Errorf("invalid URI: must start with op://")
-	}
-	path := uri[5:]
-
-	// Extract optional account prefix (account:vault/...)
-	colon := strings.Index(path, ":")
-	slash := strings.Index(path, "/")
-	if colon != -1 && (slash == -1 || colon < slash) {
-		account = path[:colon]
-		path = path[colon+1:]
-	}
-
-	parts := strings.Split(path, "/")
-	switch len(parts) {
-	case 3:
-		return account, parts[0], parts[1], "", parts[2], nil
-	case 4:
-		return account, parts[0], parts[1], parts[2], parts[3], nil
-	default:
-		return "", "", "", "", "", fmt.Errorf("invalid URI: expected op://[account:]vault/item/[section/]field")
-	}
+func parseRef(uri string) (account, vault_, item, section, field string, err error) {
+	return vault.ParseRef(uri)
 }
 
 // findVault finds the vault that a ref's account ("" if it names none) and
@@ -1219,7 +896,7 @@ func (aks *AccountKeychains) findVault(account, vaultName string, t *timer) (*Ac
 		return nil, "", err
 	}
 	autoAccount := account == "" && os.Getenv("OPCLI_AUTO_ACCOUNT") != ""
-	vaultUUID, err := ak.findVaultByName(vaultName, autoAccount, t)
+	vaultUUID, err := ak.FindVaultByName(vaultName, autoAccount)
 	if err != nil && autoAccount {
 		// Vault not found in default account — try other signed-in accounts (display name only).
 		var matches []struct {
@@ -1234,7 +911,7 @@ func (aks *AccountKeychains) findVault(account, vaultName string, t *timer) (*Ac
 			if err2 != nil {
 				continue
 			}
-			if vid, err2 := otherAK.findVaultByName(vaultName, true, t); err2 == nil {
+			if vid, err2 := otherAK.FindVaultByName(vaultName, true); err2 == nil {
 				matches = append(matches, struct {
 					ak        *AccountKeychain
 					vaultUUID string
@@ -1257,6 +934,9 @@ func (aks *AccountKeychains) findVault(account, vaultName string, t *timer) (*Ac
 // secret value. As in `op`, the last part can instead name a file of the
 // item, and then the value is the file's contents.
 func resolveRef(aks *AccountKeychains, uri string, t *timer) (string, error) {
+	if aks.remote {
+		return aks.resolveRemote(uri)
+	}
 	account, vaultName, itemName, sectionName, fieldName, err := parseRef(uri)
 	if err != nil {
 		return "", err
@@ -1265,198 +945,7 @@ func resolveRef(aks *AccountKeychains, uri string, t *timer) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	item, err := ak.findItemByName(vaultUUID, itemName, t)
-	if err != nil {
-		return "", err
-	}
-	decryptedItem, err := ak.decryptDetail(vaultUUID, &item.EncDetails)
-	if err != nil {
-		return "", err
-	}
-
-	var files []*File
-	if decryptedItem.Document != nil && sectionName == "" {
-		files = append(files, decryptedItem.Document)
-	}
-	for i := range decryptedItem.Sections {
-		s := &decryptedItem.Sections[i]
-		if sectionName != "" && !sectionMatches(s, sectionName) {
-			continue
-		}
-		for _, f := range s.Fields {
-			if f.K == "file" {
-				var file File
-				if err := json.Unmarshal(f.V, &file); err != nil {
-					return "", fmt.Errorf("failed to parse file field %q: %w", f.T, err)
-				}
-				files = append(files, &file)
-			}
-		}
-	}
-	files = slices.DeleteFunc(files, func(f *File) bool { return f.FileName != fieldName })
-	if len(files) == 0 {
-		return findField(decryptedItem, sectionName, fieldName)
-	}
-	if len(files) > 1 {
-		return "", fmt.Errorf("item has %d files named %q", len(files), fieldName)
-	}
-	file := files[0]
-
-	// The 1Password app keeps the files it has downloaded next to its
-	// database, each encrypted (AES-GCM) with the key the item holds for it.
-	// opcli doesn't talk to the server, so those are the ones it can read.
-	if !regexp.MustCompile(`^[a-z0-9]+$`).MatchString(file.DocumentID) {
-		return "", fmt.Errorf("file %q has a malformed document ID", fieldName)
-	}
-	dbPath, err := getDBPath()
-	if err != nil {
-		return "", err
-	}
-	ciphertext, err := os.ReadFile(filepath.Join(filepath.Dir(dbPath), "files", ak.accountUUID, file.DocumentID))
-	if os.IsNotExist(err) {
-		return "", fmt.Errorf("file %q has not been downloaded to this Mac: open it in the 1Password app first", fieldName)
-	} else if err != nil {
-		return "", err
-	}
-	key, err := base64URLDecode(file.EncryptionKey.K)
-	if err != nil {
-		return "", fmt.Errorf("failed to decode key of file %q: %w", fieldName, err)
-	}
-	nonce, err := base64URLDecode(file.Nonce)
-	if err != nil {
-		return "", fmt.Errorf("failed to decode nonce of file %q: %w", fieldName, err)
-	}
-	contents, err := decryptAESGCM(ciphertext, key, nonce)
-	if err != nil {
-		return "", fmt.Errorf("failed to decrypt file %q: %w", fieldName, err)
-	}
-	return string(contents), nil
-}
-
-// vaultDisplayName returns the display name for a vault.
-// The personal vault (type P) has special display names based on account type:
-// - Individual (I): "Personal"
-// - Family (F): "Private"
-// - Teams/Business (T/B): "Employee"
-func vaultDisplayName(vaultType, accountType, storedName string) string {
-	if vaultType == "P" {
-		switch accountType {
-		case "I":
-			return "Personal"
-		case "F":
-			return "Private"
-		case "T", "B":
-			return "Employee"
-		}
-	}
-	return storedName
-}
-
-// fieldMatches checks if a field matches the given name (exact match).
-func fieldMatches(f *Field, name string) bool {
-	return f.FieldLabel() == name ||
-		f.FieldID() == name ||
-		f.Designation == name ||
-		f.Name == name ||
-		f.ID == name
-}
-
-// sectionMatches checks if a section matches the given name (exact match).
-func sectionMatches(s *Section, name string) bool {
-	return s.Name == name || s.Title == name
-}
-
-// findField searches for a field in the decrypted item.
-// If sectionName is specified, only searches that section.
-// If sectionName is empty, searches everywhere but requires unambiguous match.
-func findField(item *DecryptedItem, sectionName, fieldName string) (string, error) {
-	type match struct {
-		value   string
-		section string // empty for top-level
-	}
-	var matches []match
-
-	// If section specified, only search that section
-	if sectionName != "" {
-		for i := range item.Sections {
-			s := &item.Sections[i]
-			if !sectionMatches(s, sectionName) {
-				continue
-			}
-			for j := range s.Fields {
-				f := &s.Fields[j]
-				if fieldMatches(f, fieldName) {
-					return f.FieldValue(), nil
-				}
-			}
-			return "", fmt.Errorf("field %w in section %q: %s", errNotFound, sectionName, fieldName)
-		}
-		return "", fmt.Errorf("section not found: %s", sectionName)
-	}
-
-	// No section specified - search everywhere
-	// Check top-level fields first
-	for i := range item.Fields {
-		f := &item.Fields[i]
-		if fieldMatches(f, fieldName) {
-			matches = append(matches, match{value: f.FieldValue(), section: ""})
-		}
-	}
-
-	// Check sections
-	for i := range item.Sections {
-		s := &item.Sections[i]
-		sectionLabel := s.Title
-		if sectionLabel == "" {
-			sectionLabel = s.Name
-		}
-		for j := range s.Fields {
-			f := &s.Fields[j]
-			if fieldMatches(f, fieldName) {
-				matches = append(matches, match{value: f.FieldValue(), section: sectionLabel})
-			}
-		}
-	}
-
-	// Fallback to extras (top-level keys) only when there's no fields array.
-	// This handles Password items created without a username field, where
-	// 1Password stores the password as a top-level JSON key instead.
-	if len(matches) == 0 && len(item.Fields) == 0 {
-		if v, ok := item.Extras[fieldName]; ok {
-			matches = append(matches, match{value: v, section: ""})
-		}
-	}
-
-	if len(matches) == 0 {
-		return "", fmt.Errorf("field %w: %s", errNotFound, fieldName)
-	}
-
-	if len(matches) == 1 {
-		return matches[0].value, nil
-	}
-
-	// Multiple matches - check if they all have the same value
-	allSame := true
-	for _, m := range matches[1:] {
-		if m.value != matches[0].value {
-			allSame = false
-			break
-		}
-	}
-	if allSame {
-		return matches[0].value, nil
-	}
-
-	// Ambiguous - list where the field was found
-	var locations []string
-	for _, m := range matches {
-		if m.section == "" {
-			locations = append(locations, "(top-level)")
-		} else {
-			locations = append(locations, fmt.Sprintf("section %q", m.section))
-		}
-	}
-	return "", fmt.Errorf("field %q is ambiguous, found in: %s", fieldName, strings.Join(locations, ", "))
+	return ak.Resolve(vaultUUID, itemName, sectionName, fieldName)
 }
 
 func cmdList(accountFlag string) error {
@@ -1473,7 +962,7 @@ func cmdList(accountFlag string) error {
 	if err != nil {
 		return err
 	}
-	vaults, err := getVaults(ak.db, ak.accountUUID)
+	vaults, err := ak.Source().Vaults(ak.AccountUUID())
 	if err != nil {
 		return err
 	}
@@ -1490,7 +979,7 @@ func cmdList(accountFlag string) error {
 			continue
 		}
 
-		displayName, _, err := ak.decryptVaultName(&v)
+		displayName, _, err := ak.DecryptVaultName(&v)
 		if err != nil {
 			// Show partial info for vaults we can't decrypt
 			entries = append(entries, vaultEntry{v.VaultUUID + " (decrypt failed)", v.VaultUUID})
@@ -1552,22 +1041,22 @@ func cmdGet(uri string, reveal bool, accountFlag string) error {
 	if err != nil {
 		return err
 	}
-	vaultUUID, err := ak.findVaultByName(vaultName, false, nil)
+	vaultUUID, err := ak.FindVaultByName(vaultName, false)
 	if err != nil {
 		return err
 	}
 
-	item, err := ak.findItemByName(vaultUUID, itemName, nil)
+	item, err := ak.FindItemByName(vaultUUID, itemName)
 	if err != nil {
 		return err
 	}
 
-	key, err := ak.getVaultKey(vaultUUID)
+	key, err := ak.VaultKey(vaultUUID)
 	if err != nil {
 		return err
 	}
 
-	decrypted, err := decryptEncryptedData(&item.EncDetails, key)
+	decrypted, err := vault.DecryptEncryptedData(&item.EncDetails, key)
 	if err != nil {
 		return err
 	}
@@ -2128,63 +1617,4 @@ func printRunUsage() {
 	fmt.Fprintln(os.Stderr, "")
 	fmt.Fprintln(os.Stderr, "Variable substitution:")
 	fmt.Fprintln(os.Stderr, "  Secret references can use $VAR syntax: op://$VAULT/item/field")
-}
-
-// parseRSAPrivateKey parses a JWK JSON into an RSA private key
-func parseRSAPrivateKey(jwkJSON []byte) (*rsa.PrivateKey, error) {
-	var jwk JWK
-	if err := json.Unmarshal(jwkJSON, &jwk); err != nil {
-		return nil, fmt.Errorf("failed to parse JWK: %w", err)
-	}
-
-	if jwk.Kty != "RSA" {
-		return nil, fmt.Errorf("expected RSA key, got %s", jwk.Kty)
-	}
-
-	n, err := base64URLDecode(jwk.N)
-	if err != nil {
-		return nil, fmt.Errorf("failed to decode N: %w", err)
-	}
-
-	e, err := base64URLDecode(jwk.E)
-	if err != nil {
-		return nil, fmt.Errorf("failed to decode E: %w", err)
-	}
-
-	d, err := base64URLDecode(jwk.D)
-	if err != nil {
-		return nil, fmt.Errorf("failed to decode D: %w", err)
-	}
-
-	p, err := base64URLDecode(jwk.P)
-	if err != nil {
-		return nil, fmt.Errorf("failed to decode P: %w", err)
-	}
-
-	q, err := base64URLDecode(jwk.Q)
-	if err != nil {
-		return nil, fmt.Errorf("failed to decode Q: %w", err)
-	}
-
-	key := &rsa.PrivateKey{
-		PublicKey: rsa.PublicKey{
-			N: new(big.Int).SetBytes(n),
-			E: int(new(big.Int).SetBytes(e).Int64()),
-		},
-		D: new(big.Int).SetBytes(d),
-		Primes: []*big.Int{
-			new(big.Int).SetBytes(p),
-			new(big.Int).SetBytes(q),
-		},
-	}
-
-	// Precompute values
-	key.Precompute()
-
-	return key, nil
-}
-
-// rsaDecryptOAEP decrypts data using RSA-OAEP with SHA1 (standard default)
-func rsaDecryptOAEP(key *rsa.PrivateKey, ciphertext []byte) ([]byte, error) {
-	return rsa.DecryptOAEP(sha1.New(), rand.Reader, key, ciphertext, nil)
 }

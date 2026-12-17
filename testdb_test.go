@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 
 	"opcli/migrations"
+	"opcli/vault"
 
 	"gopkg.in/yaml.v3"
 )
@@ -71,7 +72,7 @@ func createPBES2EncryptedData(plaintext []byte, secretKey, password, email strin
 	algorithm := "PBES2g-HS256"
 
 	// Derive key using 2SKD (same as production)
-	key, err := compute2SKD(secretKey, password, email, salt, iterations, algorithm)
+	key, err := vault.Compute2SKD(secretKey, password, email, salt, iterations, algorithm)
 	if err != nil {
 		return nil, err
 	}

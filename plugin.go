@@ -275,19 +275,19 @@ func cmdPlugin(args []string, accountFlag string) (int, error) {
 			if err != nil {
 				return 0, err
 			}
-			item, err := getItem(ak.db, ak.accountUUID, cred.VaultID, cred.ItemID)
+			item, err := ak.Source().Item(ak.AccountUUID(), cred.VaultID, cred.ItemID)
 			if err != nil {
 				return 0, err
 			}
-			overview, err := ak.decryptOverview(cred.VaultID, &item.EncOverview)
+			overview, err := ak.DecryptOverview(cred.VaultID, &item.EncOverview)
 			if err != nil {
 				return 0, err
 			}
-			vault, err := getVaultByUUID(ak.db, ak.accountUUID, cred.VaultID)
+			vault, err := ak.Source().Vault(ak.AccountUUID(), cred.VaultID)
 			if err != nil {
 				return 0, err
 			}
-			vaultName, _, err := ak.decryptVaultName(vault)
+			vaultName, _, err := ak.DecryptVaultName(vault)
 			if err != nil {
 				return 0, err
 			}
@@ -434,12 +434,12 @@ func cmdPlugin(args []string, accountFlag string) (int, error) {
 				aks.Close()
 				return 0, err
 			}
-			item, err := getItem(ak.db, ak.accountUUID, cred.VaultID, cred.ItemID)
+			item, err := ak.Source().Item(ak.AccountUUID(), cred.VaultID, cred.ItemID)
 			if err != nil {
 				aks.Close()
 				return 0, err
 			}
-			details, err := ak.decryptDetail(cred.VaultID, &item.EncDetails)
+			details, err := ak.DecryptDetail(cred.VaultID, &item.EncDetails)
 			aks.Close()
 			if err != nil {
 				return 0, err
@@ -843,7 +843,7 @@ func pluginConfigure(p schema.Plugin, exe schema.Executable, accountFlag string)
 			if err != nil {
 				return nil, err
 			}
-			vaults, err := getVaults(ak.db, ak.accountUUID)
+			vaults, err := ak.Source().Vaults(ak.AccountUUID())
 			if err != nil {
 				return nil, err
 			}
@@ -851,23 +851,23 @@ func pluginConfigure(p schema.Plugin, exe schema.Executable, accountFlag string)
 				if v.VaultType == "S" { // system vaults, hidden like in `opcli list`
 					continue
 				}
-				vaultName, _, err := ak.decryptVaultName(&v)
+				vaultName, _, err := ak.DecryptVaultName(&v)
 				if err != nil {
 					return nil, fmt.Errorf("vault %s: %w", v.VaultUUID, err)
 				}
 				if len(accounts) > 1 {
 					vaultName = aks.store.Accounts[account].Shorthand + ":" + vaultName
 				}
-				items, err := getItems(ak.db, ak.accountUUID, v.VaultUUID)
+				items, err := ak.Source().Items(ak.AccountUUID(), v.VaultUUID)
 				if err != nil {
 					return nil, err
 				}
 				for i := range items {
-					overview, err := ak.decryptOverview(v.VaultUUID, &items[i].EncOverview)
+					overview, err := ak.DecryptOverview(v.VaultUUID, &items[i].EncOverview)
 					if err != nil {
 						return nil, fmt.Errorf("item %s: %w", items[i].UUID, err)
 					}
-					details, err := ak.decryptDetail(v.VaultUUID, &items[i].EncDetails)
+					details, err := ak.DecryptDetail(v.VaultUUID, &items[i].EncDetails)
 					if err != nil {
 						return nil, fmt.Errorf("item %s: %w", items[i].UUID, err)
 					}

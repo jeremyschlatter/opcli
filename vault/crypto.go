@@ -1,4 +1,4 @@
-package main
+package vault
 
 import (
 	"crypto/aes"
@@ -13,8 +13,8 @@ import (
 	"golang.org/x/crypto/pbkdf2"
 )
 
-// base64URLDecode decodes base64url data, handling missing padding
-func base64URLDecode(s string) ([]byte, error) {
+// Base64URLDecode decodes base64url data, handling missing padding
+func Base64URLDecode(s string) ([]byte, error) {
 	// Add padding if needed
 	switch len(s) % 4 {
 	case 2:
@@ -25,9 +25,9 @@ func base64URLDecode(s string) ([]byte, error) {
 	return base64.URLEncoding.DecodeString(s)
 }
 
-// compute2SKD implements the Two-Secret Key Derivation process
+// Compute2SKD implements the Two-Secret Key Derivation process
 // Returns the derived key (either MUK or SRP-X depending on algorithm)
-func compute2SKD(secretKey, password, email string, salt []byte, iterations int, algorithm string) ([]byte, error) {
+func Compute2SKD(secretKey, password, email string, salt []byte, iterations int, algorithm string) ([]byte, error) {
 	// Parse secret key: A3-XXXXX-YYYYY-ZZZZZ-...
 	// Format: version (2 chars) - accountID (next 6 chars after dash) - secret (rest without dashes)
 	parts := strings.Split(secretKey, "-")
@@ -72,8 +72,8 @@ func compute2SKD(secretKey, password, email string, salt []byte, iterations int,
 	return finalKey, nil
 }
 
-// decryptAESGCM decrypts data using AES-256-GCM
-func decryptAESGCM(ciphertext, key, iv []byte) ([]byte, error) {
+// DecryptAESGCM decrypts data using AES-256-GCM
+func DecryptAESGCM(ciphertext, key, iv []byte) ([]byte, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create AES cipher: %w", err)
@@ -93,47 +93,47 @@ func decryptAESGCM(ciphertext, key, iv []byte) ([]byte, error) {
 	return plaintext, nil
 }
 
-// decryptEncryptedData decrypts an EncryptedData structure using the provided key
-func decryptEncryptedData(ed *EncryptedData, key []byte) ([]byte, error) {
+// DecryptEncryptedData decrypts an EncryptedData structure using the provided key
+func DecryptEncryptedData(ed *EncryptedData, key []byte) ([]byte, error) {
 	if ed.Enc != "A256GCM" {
 		return nil, fmt.Errorf("unsupported encryption algorithm: %s", ed.Enc)
 	}
 
-	iv, err := base64URLDecode(ed.IV)
+	iv, err := Base64URLDecode(ed.IV)
 	if err != nil {
 		return nil, fmt.Errorf("failed to decode IV: %w", err)
 	}
 
-	ciphertext, err := base64URLDecode(ed.Data)
+	ciphertext, err := Base64URLDecode(ed.Data)
 	if err != nil {
 		return nil, fmt.Errorf("failed to decode ciphertext: %w", err)
 	}
 
-	return decryptAESGCM(ciphertext, key, iv)
+	return DecryptAESGCM(ciphertext, key, iv)
 }
 
-// decryptPBES2 decrypts an EncryptedData structure that uses PBES2 (password-based encryption)
-func decryptPBES2(ed *EncryptedData, secretKey, password, email string) ([]byte, error) {
+// DecryptPBES2 decrypts an EncryptedData structure that uses PBES2 (password-based encryption)
+func DecryptPBES2(ed *EncryptedData, secretKey, password, email string) ([]byte, error) {
 	if !strings.HasPrefix(ed.Alg, "PBES2") {
 		return nil, fmt.Errorf("not a PBES2 encrypted structure: %s", ed.Alg)
 	}
 
-	salt, err := base64URLDecode(ed.P2s)
+	salt, err := Base64URLDecode(ed.P2s)
 	if err != nil {
 		return nil, fmt.Errorf("failed to decode PBES2 salt: %w", err)
 	}
 
 	// Derive the key using 2SKD
-	key, err := compute2SKD(secretKey, password, email, salt, ed.P2c, ed.Alg)
+	key, err := Compute2SKD(secretKey, password, email, salt, ed.P2c, ed.Alg)
 	if err != nil {
 		return nil, fmt.Errorf("2SKD key derivation failed: %w", err)
 	}
 
-	return decryptEncryptedData(ed, key)
+	return DecryptEncryptedData(ed, key)
 }
 
-// extractSymmetricKey extracts the symmetric key bytes from decrypted JWK JSON
-func extractSymmetricKey(jwkJSON []byte) ([]byte, error) {
+// ExtractSymmetricKey extracts the symmetric key bytes from decrypted JWK JSON
+func ExtractSymmetricKey(jwkJSON []byte) ([]byte, error) {
 	var jwk JWK
 	if err := json.Unmarshal(jwkJSON, &jwk); err != nil {
 		return nil, fmt.Errorf("failed to parse JWK: %w", err)
@@ -143,5 +143,5 @@ func extractSymmetricKey(jwkJSON []byte) ([]byte, error) {
 		return nil, fmt.Errorf("expected symmetric key (oct), got %s", jwk.Kty)
 	}
 
-	return base64URLDecode(jwk.K)
+	return Base64URLDecode(jwk.K)
 }

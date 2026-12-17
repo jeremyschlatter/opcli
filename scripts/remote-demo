@@ -1,0 +1,34 @@
+#!/bin/sh
+# Try opcli's remote approval by hand, against the test database (never your
+# real one: the stand-in phone would put your keys on this Mac).
+#
+#   scripts/remote-demo DIR
+#
+# sets DIR up, and prints the three commands to run, each in its own
+# terminal: the daemon, the stand-in phone, and opcli in remote mode.
+set -eu
+dir=$(cd "${1:?usage: scripts/remote-demo DIR}" && pwd)
+cd "$(dirname "$0")/.."
+
+make opcli-test >/dev/null
+go generate
+OPCLI_REMOTE_DEMO_DIR="$dir" go test -run 'TestRemote_WriteDemo$' -count=1 . >/dev/null
+rm -f obfuscation.go
+go build -o "$dir/opcli-phone" ./cmd/opcli-phone
+cp opcli-test "$dir/opcli"
+
+# The phone's key, which the daemon needs to start: make it now.
+(cd "$dir" && ./opcli-phone -init -identity phone.key)
+port=7577
+cat <<MSG
+Set up in $dir. Run each of these in its own terminal:
+
+  # 1. the daemon
+  OPCLI_REMOTE_DIR=$dir/mac OPCLI_TEST_DATA_DIR=$dir $dir/opcli remote serve --listen 127.0.0.1:$port --phone-key $dir/phone.key.pub
+
+  # 2. the stand-in phone (once the daemon is up)
+  cd $dir && ./opcli-phone -requester http://127.0.0.1:$port -requester-key mac/requester.pub -snapshot snapshot.json -exporter-key exporter.pub -keys keys.json -identity phone.key -default-account test-account-uuid-1234
+
+  # 3. opcli, asking
+  OPCLI_REMOTE=1 OPCLI_REMOTE_DIR=$dir/mac OPCLI_TEST_DATA_DIR=$dir $dir/opcli read 'op://Private/Test Login/password'
+MSG
